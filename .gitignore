@@ -7,7 +7,6 @@ build/
 # fichiers locaux, jamais publies
 backup-avant-boite3d/
 assets-user/
-assets/sons/
 *.log
 # images de la boite : generees par tools/box-render/render.js, fournies dans la release
 assets/boite/
