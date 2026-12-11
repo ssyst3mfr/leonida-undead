@@ -65,7 +65,7 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.1.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v1.2.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist). Replace `ViceHook.dll` if asked: this build adds what the mystery box needs.
@@ -82,6 +82,38 @@ vodka\
       ├─ boite\      (mystery box frames)
       ├─ sons\       (sounds)
       └─ zones.txt
+```
+
+#### Install or update with one command
+
+Close the game, open **PowerShell**, set the first line to the folder that contains `vodka.exe` (for VIctory:
+`$env:LOCALAPPDATA\victory`), then paste the whole block and press Enter. It downloads the latest release and copies
+it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept.
+
+```powershell
+& {
+    $vodka = "C:\vodka"   # folder that contains vodka.exe
+    $ErrorActionPreference = "Stop"
+    $ProgressPreference = "SilentlyContinue"   # much faster download
+    if (Get-Process vodka -ErrorAction SilentlyContinue) { Write-Warning "Close the game first."; return }
+    [Net.ServicePointManager]::SecurityProtocol = "Tls12"
+    $rel = Invoke-RestMethod "https://api.github.com/repos/ssyst3mfr/leonida-undead/releases/latest"
+    $zip = $rel.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+    $tmp = Join-Path $env:TEMP "LeonidaUndead-setup"
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    New-Item -ItemType Directory $tmp | Out-Null
+    Invoke-WebRequest $zip.browser_download_url -OutFile "$tmp\mod.zip" -UseBasicParsing
+    Expand-Archive "$tmp\mod.zip" "$tmp\x"
+    $src = (Get-ChildItem "$tmp\x" -Recurse -Directory -Filter mods | Select-Object -First 1).FullName
+    $dst = Join-Path $vodka "mods"
+    New-Item -ItemType Directory $dst -Force | Out-Null
+    foreach ($keep in "ZombieMode.ini", "ZombieMode\zones.txt") {
+        if (Test-Path "$dst\$keep") { Remove-Item "$src\$keep" }   # keep your settings and zones
+    }
+    Copy-Item "$src\*" $dst -Recurse -Force
+    Remove-Item $tmp -Recurse -Force
+    Write-Host "Leonida Undead $($rel.tag_name) installed in $dst" -ForegroundColor Green
+}
 ```
 
 **Uninstall:** delete `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder.
@@ -183,7 +215,7 @@ Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.1.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v1.2.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas). Si Windows demande de remplacer `ViceHook.dll`, accepte : cette version ajoute ce
@@ -203,6 +235,38 @@ vodka\
       ├─ boite\      (images de la boîte mystère)
       ├─ sons\       (sons)
       └─ zones.txt
+```
+
+#### Installer ou mettre à jour en une commande
+
+Ferme le jeu, ouvre **PowerShell**, mets sur la première ligne le dossier qui contient `vodka.exe` (avec VIctory :
+`$env:LOCALAPPDATA\victory`), puis colle tout le bloc et appuie sur Entrée. Il télécharge la dernière release et la
+copie dans `mods`. Lors d'une mise à jour, ton `ZombieMode.ini` et ton `zones.txt` sont gardés.
+
+```powershell
+& {
+    $vodka = "C:\vodka"   # dossier qui contient vodka.exe
+    $ErrorActionPreference = "Stop"
+    $ProgressPreference = "SilentlyContinue"   # téléchargement bien plus rapide
+    if (Get-Process vodka -ErrorAction SilentlyContinue) { Write-Warning "Ferme le jeu d'abord."; return }
+    [Net.ServicePointManager]::SecurityProtocol = "Tls12"
+    $rel = Invoke-RestMethod "https://api.github.com/repos/ssyst3mfr/leonida-undead/releases/latest"
+    $zip = $rel.assets | Where-Object { $_.name -like "*.zip" } | Select-Object -First 1
+    $tmp = Join-Path $env:TEMP "LeonidaUndead-setup"
+    if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+    New-Item -ItemType Directory $tmp | Out-Null
+    Invoke-WebRequest $zip.browser_download_url -OutFile "$tmp\mod.zip" -UseBasicParsing
+    Expand-Archive "$tmp\mod.zip" "$tmp\x"
+    $src = (Get-ChildItem "$tmp\x" -Recurse -Directory -Filter mods | Select-Object -First 1).FullName
+    $dst = Join-Path $vodka "mods"
+    New-Item -ItemType Directory $dst -Force | Out-Null
+    foreach ($keep in "ZombieMode.ini", "ZombieMode\zones.txt") {
+        if (Test-Path "$dst\$keep") { Remove-Item "$src\$keep" }   # garde tes réglages et tes zones
+    }
+    Copy-Item "$src\*" $dst -Recurse -Force
+    Remove-Item $tmp -Recurse -Force
+    Write-Host "Leonida Undead $($rel.tag_name) installé dans $dst" -ForegroundColor Green
+}
 ```
 
 **Ça ne marche pas ?** Regarde `mods\ZombieMode.log` et `mods\ViceHook.log`. Vérifie que le jeu est bien fermé
