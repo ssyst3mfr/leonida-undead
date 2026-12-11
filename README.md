@@ -15,14 +15,11 @@
 
 ## ▶ Gameplay preview · Aperçu en jeu
 
+https://github.com/user-attachments/assets/5b10b824-475d-4aa5-aba6-98a068305d4f
+
 <p align="center">
-  <img src="docs/images/preview.gif" alt="Gameplay highlights: zone, rounds, combat, mystery box, power-ups" width="760">
-  <br>
   <sub>Recorded on an earlier test build (French interface, extra test menu). · Enregistré sur une version de test antérieure (interface en français, menu de test).</sub>
 </p>
-
-
-https://github.com/user-attachments/assets/5b10b824-475d-4aa5-aba6-98a068305d4f
 
 
 ---
