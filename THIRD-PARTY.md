@@ -8,7 +8,7 @@ Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following
 | **Kerosene** | [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) | MIT — `third_party/LICENSE-Kerosene` | Ped creation sequence, weapon give / removal method, weapon table (`src/weapons_table.inc`). |
 | **MinHook** | Tsuda Kageyu, [TsudaKageyu/minhook](https://github.com/TsudaKageyu/minhook) | BSD 2-Clause — `third_party/minhook/LICENSE.txt` | Function hooks inside ViceHook. |
 | **GTA VI NativeDB** | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) | CC BY 4.0 | Native names and ids (through ViceHook's `natives.h`). |
-| **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | see its repository | Mod menu that inspired the F4 menu; zombie model names list. No code copied. |
+| **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | see its repository | Mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock, which the mode uses so zombie kills do not change it. No code copied. |
 
 ## Changes to ViceHook in this repository
 

@@ -265,7 +265,7 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 |---|---|---|---|
 | [ViceHook](https://github.com/0x000NULL/vicehook) | Ethan Aldrich (0x000NULL) · [`larp-support` branch](https://github.com/ACDevkit/vicehook) by ACDevkit | MIT | Script hook, `.asi` loader, overlay, input — extended here with additive tinted images, texture preloading and the Georgia font |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | ACDevkit & contributors | MIT | Ped creation, weapon give / removal, weapon table |
-| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | — | The mod menu that inspired the F4 menu; zombie model names |
+| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | — | The mod menu that inspired the F4 menu; zombie model names; criminal profile lock technique |
 | [MinHook](https://github.com/TsudaKageyu/minhook) | Tsuda Kageyu | BSD 2-Clause | Function hooking (inside ViceHook) |
 | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) NativeDB | modpapi & contributors | CC BY 4.0 | GTA VI native names and ids |
 | [VODKA](https://github.com/skuza-oss/vodka) | skuza | — | The runtime this mod is made and tested on |

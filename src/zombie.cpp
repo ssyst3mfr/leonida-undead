@@ -1905,6 +1905,78 @@ void setNight(bool on) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Profil criminel (temperament) fige pendant le mode : tuer des zombies ne doit pas le changer.
+// Meme mecanisme que l'option « Lock Karma / Profile (Native) » de Menyoo DX12 (lu dans sa DLL et dans le jeu) :
+// le jeu garde par personnage (cle = joaat du prenom) un score (+0x144) et un mode de verrou (+0x148) ;
+// mode 3 = verrouille. On pose 3 au lancement, on remet l'ancien mode a l'arret, et on remet le score s'il bouge.
+// Fonctions de la build 1.0.2.1, appelees seulement si leurs premiers octets sont ceux attendus.
+// ---------------------------------------------------------------------------------------------------------------
+namespace temper {
+constexpr uint64_t kSetLock = 0x450FBE0, kGetLock = 0x45162F0, kSetScore = 0x450FB70, kGetScore = 0x4516290;
+constexpr uint8_t kSetLockHead[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x89, 0xD6, 0xE8};
+constexpr uint8_t kGetLockHead[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x27, 0x09, 0x62};
+constexpr uint8_t kSetScoreHead[] = {0x48, 0x83, 0xEC, 0x38, 0xC5, 0xF8, 0x29, 0x74};
+constexpr uint8_t kGetScoreHead[] = {0x48, 0x83, 0xEC, 0x28, 0xE8, 0x87, 0x09, 0x62};
+constexpr uint32_t kChars[] = {0x2FE5AF54u /* lucia */, 0x257E5BACu /* jason */};
+constexpr int kLocked = 3;
+
+int g_ok = -1;  // -1 pas encore verifie, 0 indisponible, 1 pret
+bool g_on = false;
+int g_mode[2] = {};
+float g_score[2] = {};
+uint64_t g_nextCheck = 0;
+
+bool head(uint64_t rva, const uint8_t* bytes, size_t n) {
+    const uint64_t a = vspawn::g_imgLo + rva;
+    return readable(a, n) && memcmp(reinterpret_cast<const void*>(a), bytes, n) == 0;
+}
+bool ready() {
+    if (g_ok < 0) {
+        g_ok = getGameVersion() == vspawn::kBuild && vspawn::imageRange() && head(kSetLock, kSetLockHead, 8) &&
+               head(kGetLock, kGetLockHead, 8) && head(kSetScore, kSetScoreHead, 8) && head(kGetScore, kGetScoreHead, 8);
+        logf(g_ok ? "profil criminel : fonctions du jeu trouvees" : "profil criminel : fonctions du jeu introuvables, pas de verrou");
+    }
+    return g_ok == 1;
+}
+int getLock(uint32_t c) { return reinterpret_cast<int (*)(uint32_t)>(vspawn::g_imgLo + kGetLock)(c); }
+void setLock(uint32_t c, int m) { reinterpret_cast<void (*)(uint32_t, int)>(vspawn::g_imgLo + kSetLock)(c, m); }
+float getScore(uint32_t c) { return reinterpret_cast<float (*)(uint32_t)>(vspawn::g_imgLo + kGetScore)(c); }
+void setScore(uint32_t c, float v) { reinterpret_cast<void (*)(uint32_t, float)>(vspawn::g_imgLo + kSetScore)(c, v); }
+
+void lock() {
+    if (g_on || !ready()) return;
+    for (int i = 0; i < 2; ++i) {
+        g_mode[i] = getLock(kChars[i]);
+        g_score[i] = getScore(kChars[i]);
+        setLock(kChars[i], kLocked);
+    }
+    g_on = true;
+    logf("profil criminel verrouille (lucia %.1f, mode %d ; jason %.1f, mode %d)", g_score[0], g_mode[0], g_score[1], g_mode[1]);
+}
+// Le score revient a sa valeur du lancement s'il a bouge malgre le verrou.
+void guard(uint64_t t) {
+    if (!g_on || t < g_nextCheck) return;
+    g_nextCheck = t + 500;
+    for (int i = 0; i < 2; ++i) {
+        const float v = getScore(kChars[i]);
+        if (v != g_score[i]) {
+            setScore(kChars[i], g_score[i]);
+            logf("profil criminel : %s %.1f -> %.1f remis", i ? "jason" : "lucia", v, g_score[i]);
+        }
+    }
+}
+void unlock() {
+    if (!g_on) return;
+    for (int i = 0; i < 2; ++i) {
+        if (getScore(kChars[i]) != g_score[i]) setScore(kChars[i], g_score[i]);
+        setLock(kChars[i], g_mode[i]);
+    }
+    g_on = false;
+    logf("profil criminel rendu (verrous d'avant remis)");
+}
+}  // namespace temper
+
 void startMode(int zone) {
     if (g_phase != Phase::Off || zone < 0 || zone >= int(g_zones.size())) return;
     g_phase = Phase::Preparing;
@@ -1913,6 +1985,7 @@ void startMode(int zone) {
     g_overWhy.clear();
     logf("=== lancement du mode zombie : zone %s ===", g_zones[size_t(zone)].name.c_str());
     post([] {
+        temper::lock();
         Ped p = me();
         g_haveReturn = exists(p);
         if (g_haveReturn) {
@@ -2010,6 +2083,7 @@ void stopMode(const char* why) {
             p = me();
         }
         restoreWeapons(p);
+        temper::unlock();
         g_zone = -1;
         g_outSince = 0;
         g_phase = Phase::Off;
@@ -3081,6 +3155,7 @@ void mainFiber() {
             updateBox(nowMs());
             if (g_phase == Phase::Wave) trackHits();
             if (playing()) updateBonuses();
+            if (running()) temper::guard(t);
             if (g_phase == Phase::Wave && !g_paused && t >= nextZombies) {
                 nextZombies = t + 250;
                 updateZombies();
@@ -3155,6 +3230,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         scriptRegister(module, workerFiber);
         keyboardHandlerRegister(onKey);
     } else if (reason == DLL_PROCESS_DETACH) {
+        temper::unlock();  // rechargement du mod (Inser) en pleine partie : rendre le profil
         keyboardHandlerUnregister(onKey);
         scriptUnregister(module);
         if (g_log) fclose(g_log);
