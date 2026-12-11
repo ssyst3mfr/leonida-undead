@@ -1,0 +1,53 @@
+# Fait l'archive de la release a partir d'un dossier mods installe et teste (le jeu de l'auteur).
+# Usage : py tools\make_release.py <dossier mods> <version>      ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
+# Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
+# les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
+import hashlib, os, shutil, sys, zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUR_SOUNDS = {
+    'achat', 'refus', 'touche', 'tue', 'tete', 'manche_debut', 'manche_fin', 'manche_speciale', 'fin_partie',
+    'menu_deplace', 'menu_valide', 'boite_ouverture', 'boite_tick', 'boite_arme', 'boite_fermeture', 'bonus_obtenu',
+}
+
+
+def main():
+    mods, ver = sys.argv[1], sys.argv[2]
+    name = 'LeonidaUndead-v' + ver
+    out = os.path.join(ROOT, 'release')
+    stage = os.path.join(out, name)
+    shutil.rmtree(stage, ignore_errors=True)
+    dst = os.path.join(stage, 'mods')
+    os.makedirs(os.path.join(dst, 'ZombieMode', 'sons'))
+    for f in ('ViceHook.dll', 'ZombieMode.asi'):
+        shutil.copy2(os.path.join(mods, f), dst)
+    shutil.copy2(os.path.join(ROOT, 'dist', 'ZombieMode.ini'), dst)
+    shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
+    shutil.copytree(os.path.join(mods, 'ZombieMode', 'boite'), os.path.join(dst, 'ZombieMode', 'boite'))
+    kept, left = [], []
+    for f in sorted(os.listdir(os.path.join(mods, 'ZombieMode', 'sons'))):
+        p = os.path.join(mods, 'ZombieMode', 'sons', f)
+        if os.path.isfile(p) and f.endswith('.wav') and f[:-4] in OUR_SOUNDS:
+            shutil.copy2(p, os.path.join(dst, 'ZombieMode', 'sons'))
+            kept.append(f)
+        else:
+            left.append(f)
+    for f in ('LISEZMOI.txt',):
+        shutil.copy2(os.path.join(ROOT, 'dist', f), stage)
+    for f in ('LICENSE', 'THIRD-PARTY.md'):
+        shutil.copy2(os.path.join(ROOT, f), stage)
+    zp = os.path.join(out, name + '.zip')
+    with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for base, _, files in os.walk(stage):
+            for f in files:
+                p = os.path.join(base, f)
+                z.write(p, os.path.relpath(p, out))
+    h = hashlib.sha256(open(zp, 'rb').read()).hexdigest()
+    with open(os.path.join(out, 'SHA256SUMS.txt'), 'w', newline='\n') as f:
+        f.write(f'{h}  {name}.zip\n')
+    print('sons gardes :', len(kept), '| laisses dehors :', ', '.join(left))
+    print(zp, os.path.getsize(zp) // 1024, 'Ko', h)
+
+
+if __name__ == '__main__':
+    main()

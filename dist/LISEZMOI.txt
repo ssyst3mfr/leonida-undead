@@ -1,0 +1,36 @@
+LEONIDA UNDEAD - mode zombie pour GTA VI (hors ligne)
+=====================================================
+https://github.com/ssyst3mfr/leonida-undead
+
+INSTALLATION (VODKA)
+  1. Ferme le jeu.
+  2. Copie le CONTENU du dossier "mods" de cette archive dans le dossier "mods" a cote de vodka.exe
+     (cree-le s'il n'existe pas). Accepte de remplacer ViceHook.dll si on te le demande.
+  3. Lance le jeu, charge ta partie, appuie sur F4.
+
+  Autre runtime (VIctory, larp) : meme chose dans son dossier de mods
+  (VIctory : %LOCALAPPDATA%\victory\mods).
+
+FICHIERS
+  mods\ViceHook.dll        le "script hook" qui fait tourner le mode (version avec lumiere additive)
+  mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
+  mods\ZombieMode.ini      les reglages
+  mods\ZombieMode\         images de la boite mystere, sons, zones (zones.txt)
+
+TOUCHES
+  F4                     ouvrir / fermer le menu (modifiable dans ZombieMode.ini)
+  Fleches haut / bas     choisir           Entree   valider
+  Retour arriere         revenir           Inser    recharger le mode (touche de ViceHook)
+  Manette : croix directionnelle, A, B
+
+SONS
+  Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.
+  Mets tes propres fichiers WAV (PCM 16 bits) dans mods\ZombieMode\sons :
+    bonus_mort_instantanee.wav, bonus_points_doubles.wav, bonus_munitions_max.wav, bonus_nuke.wav,
+    premiere_manche.wav (debut de la 1re manche, facultatif),
+    zombies\*.wav (voix), zombies\cri\*.wav (cris de pres).
+
+DESINSTALLER
+  Supprime ViceHook.dll, ZombieMode.asi, ZombieMode.ini et le dossier ZombieMode.
+
+Credits et licences : THIRD-PARTY.md sur la page GitHub.

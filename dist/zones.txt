@@ -1,0 +1,3 @@
+# Zones du mode zombie, une par ligne :   Nom | x, y, z, cap | rayon en metres
+Prison | -2796.49, -2839.25, 12.11, 1.6 | 150
+Junkyard | -8043.38, 4269.49, 28.12, 4.1 | 275

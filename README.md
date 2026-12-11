@@ -1,0 +1,287 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Leonida Undead — zombie wave mode for GTA VI" width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/ssyst3mfr/leonida-undead/releases/latest"><img src="https://img.shields.io/github/v/release/ssyst3mfr/leonida-undead?color=b0141c&label=release" alt="Release"></a>
+  <img src="https://img.shields.io/badge/GTA%20VI-story%20mode%20%C2%B7%20offline-1a1a1a" alt="GTA VI story mode, offline">
+  <img src="https://img.shields.io/badge/runtime-VODKA%20%2B%20ViceHook-2b2b2b" alt="VODKA + ViceHook">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d" alt="MIT"></a>
+</p>
+
+<p align="center">
+  <b><a href="#english">English</a></b> &nbsp;·&nbsp; <b><a href="#français">Français</a></b> &nbsp;·&nbsp; <a href="#credits--crédits">Credits / Crédits</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/box-opening.gif" alt="The mystery box opening" width="760">
+</p>
+
+---
+
+## English
+
+**Leonida Undead** turns GTA VI story mode into a survival game: the night falls, the police disappear, the streets
+empty, and endless waves of the undead close in on you inside a zone you have to hold. Every kill pays. Spend it in
+the shop, gamble it on a cursed mystery box, and hold on as long as you can.
+
+Everything runs offline, in your own single-player game, from a menu on **F4**.
+
+### Features
+
+| | |
+|---|---|
+| **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers). |
+| **Zones** | Pick an arena (`zones.txt`). You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
+| **Shop** | Melee weapons, real in-game firearms (Klose K17, Duke 556, Hauners H-AT…), Molotovs, grenades, ammo, healing, max-health and speed upgrades. A weapon you own refills at half price. |
+| **Mystery box** | 1 500 $, once every 5 rounds. A pre-rendered 3D chest rattles, opens and cycles through weapons before revealing yours, with a rarity: *Ordinaire*, *Rare*, *Maudite* or *Démoniaque*. |
+| **Power-ups** | Each kill has a small chance (4 %, configurable) to drop one: **Mort instantanée** (one bullet kills, 30 s), **Points doublés** (2× money per kill, 60 s), **Munitions max** (all weapons full), **Nuke** (every zombie bursts into flames). Keep them and use them when you want from *Mes bonus*. |
+| **Atmosphere** | Forced night, no wanted level, NPCs and traffic cleared around you, 3D positional zombie voices (XAudio2 / X3DAudio), cinematic interface. |
+| **Pause** | Opening the menu or the box freezes the zombies and the power-up timers. |
+
+<p align="center">
+  <img src="docs/images/box-sequence.png" alt="Mystery box: rattling, opening, cycling, reveal" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/rarities.png" alt="The four rarities" width="100%">
+</p>
+
+### Requirements
+
+- GTA VI running on PC through [**VODKA**](https://github.com/skuza-oss/vodka) (or another runtime that loads ViceHook,
+  such as [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) or LarpCity's larp), with **your own copy** of the game.
+- Windows 10 / 11 x64.
+- Story mode, offline. Never use mods online.
+
+### Installation
+
+1. Download **`LeonidaUndead-v1.0.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest)
+   (optional: check it against `SHA256SUMS.txt` with `Get-FileHash -Algorithm SHA256 .\LeonidaUndead-v1.0.0.zip`).
+2. Close the game.
+3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
+   (create it if it does not exist). Replace `ViceHook.dll` if asked: this build adds what the mystery box needs.
+   - VIctory: `%LOCALAPPDATA%\victory\mods`.
+4. Start the game, load your save, press **F4**, choose **Lancer le mode zombie** and pick a zone.
+
+```
+vodka\
+└─ mods\
+   ├─ ViceHook.dll
+   ├─ ZombieMode.asi
+   ├─ ZombieMode.ini
+   └─ ZombieMode\
+      ├─ boite\      (mystery box frames)
+      ├─ sons\       (sounds)
+      └─ zones.txt
+```
+
+**Uninstall:** delete `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| **F4** | Open / close the menu (change it in `ZombieMode.ini`) |
+| **↑ / ↓** | Move in the menu |
+| **Enter** / **→** | Confirm |
+| **Backspace** / **←** / **Esc** | Back |
+| **Insert** | Reload the mod (ViceHook) |
+| Gamepad | D-pad, **A** to confirm, **B** to go back |
+
+### Configuration
+
+`mods\ZombieMode.ini` (restart the game after a change):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `[touches] menu` | `115` | Menu key, Windows virtual-key code (115 = F4) |
+| `[monde] rayon_vide` | `300` | Radius (m) cleared of NPCs |
+| `[monde] rayon_vehicules` | `1500` | Radius (m) cleared of vehicles |
+| `[jeu] argent_depart` | `500` | Starting money |
+| `[jeu] heure` | `0` | Hour forced during the mode, `-1` keeps the game's |
+| `[jeu] bonus_chance` | `4` | % chance that a kill drops a power-up |
+| `[sons] volume` / `volume_zombies` | `80` / `100` | Volumes |
+
+**Zones** — `mods\ZombieMode\zones.txt`, one per line: `Name | x, y, z, heading | radius`. **Copier ma position** in the
+menu copies your current `x, y, z, heading` to the clipboard.
+
+### Sounds
+
+The release includes the interface, round, shop and mystery box sounds, all made for this project
+(`tools/make_sounds.py`, `tools/make_box_sounds_horror.py`, `tools/make_bonus_sounds.py`).
+**Zombie voices and the four power-up activation sounds are not included.** Add your own WAV files (PCM 16-bit) to
+`mods\ZombieMode\sons\`:
+
+| File | Plays when |
+|---|---|
+| `zombies\*.wav` | zombie voices, positioned in 3D around you |
+| `zombies\cri\*.wav` | screams when a zombie is close |
+| `bonus_mort_instantanee.wav`, `bonus_points_doubles.wav`, `bonus_munitions_max.wav`, `bonus_nuke.wav` | a power-up is used |
+| `premiere_manche.wav` | first round starts (optional) |
+
+### Building from source
+
+Requires Visual Studio 2022 Build Tools (C++ workload). Run `build.bat`: it builds `build\ViceHook.dll` and
+`build\ZombieMode.asi`.
+
+The mystery box frames are rendered offline by a small signed-distance-field ray marcher (Node.js, multithreaded):
+
+```powershell
+node tools\box-render\render.js assets\boite --w 960 --h 540
+node tools\box-render\render.js assets\boite --w 960 --h 540 --weapons
+node tools\box-render\render.js assets\boite --grain
+```
+
+Sounds: `py tools\make_sounds.py <folder>` (and the two other `make_*_sounds.py`). Page images:
+`py tools\make_readme_images.py`. Release zip: `py tools\make_release.py <installed mods folder> <version>`.
+
+---
+
+## Français
+
+**Leonida Undead** transforme le mode histoire de GTA VI en jeu de survie : la nuit tombe, la police disparaît, les
+rues se vident, et des vagues de morts-vivants sans fin se referment sur toi dans une zone à tenir. Chaque zombie
+tué rapporte de l'argent. Dépense-le à la boutique, tente ta chance à la boîte mystère maudite, et tiens le plus
+longtemps possible.
+
+Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
+
+### Fonctionnalités
+
+| | |
+|---|---|
+| **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres). |
+| **Zones** | Tu choisis une arène (`zones.txt`). Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
+| **Boutique** | Armes blanches, vraies armes du jeu (Klose K17, Duke 556, Hauners H-AT…), cocktails Molotov, grenades, munitions, soins, santé max et vitesse. Une arme déjà achetée se recharge à moitié prix. |
+| **Boîte mystère** | 1 500 $, une fois toutes les 5 manches. Un coffre en 3D précalculée tremble, s'ouvre et fait défiler les armes avant de révéler la tienne, avec une rareté : *Ordinaire*, *Rare*, *Maudite* ou *Démoniaque*. |
+| **Bonus** | Chaque zombie tué a une petite chance (4 %, réglable) d'en laisser un : **Mort instantanée** (une balle suffit, 30 s), **Points doublés** (argent ×2 par zombie, 60 s), **Munitions max** (toutes les armes pleines), **Nuke** (tous les zombies prennent feu). Tu les gardes et tu les utilises quand tu veux depuis *Mes bonus*. |
+| **Ambiance** | Nuit forcée, aucun avis de recherche, PNJ et circulation retirés autour de toi, voix des zombies en 3D (XAudio2 / X3DAudio), interface façon cinéma. |
+| **Pause** | Ouvrir le menu ou la boîte fige les zombies et les minuteurs des bonus. |
+
+<p align="center">
+  <img src="docs/images/box-reveal.png" alt="Révélation d'une arme Maudite" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/images/menu.png" alt="Le menu F4 (reproduction de l'interface)" width="100%">
+  <br><sub>Le menu F4 (reproduction de l'interface avec les couleurs, polices et proportions du mod).</sub>
+</p>
+
+### Prérequis
+
+- GTA VI sur PC avec [**VODKA**](https://github.com/skuza-oss/vodka) (ou un autre runtime qui charge ViceHook, comme
+  [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) ou le larp de LarpCity), avec **ta propre copie** du jeu.
+- Windows 10 / 11 64 bits.
+- Mode histoire, hors ligne. N'utilise jamais de mods en ligne.
+
+### Guide d'installation
+
+1. Télécharge **`LeonidaUndead-v1.0.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+   Facultatif : compare son empreinte avec `SHA256SUMS.txt` :
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\LeonidaUndead-v1.0.0.zip
+   ```
+2. **Ferme le jeu.**
+3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
+   (crée-le s'il n'existe pas). Si Windows demande de remplacer `ViceHook.dll`, accepte : cette version ajoute ce
+   dont la boîte mystère a besoin.
+   - Avec VIctory, le dossier est `%LOCALAPPDATA%\victory\mods`.
+4. Lance le jeu et charge ta partie.
+5. Appuie sur **F4** → **Lancer le mode zombie** → choisis une zone. Bonne chance.
+
+```
+vodka\
+└─ mods\
+   ├─ ViceHook.dll
+   ├─ ZombieMode.asi
+   ├─ ZombieMode.ini
+   └─ ZombieMode\
+      ├─ boite\      (images de la boîte mystère)
+      ├─ sons\       (sons)
+      └─ zones.txt
+```
+
+**Ça ne marche pas ?** Regarde `mods\ZombieMode.log` et `mods\ViceHook.log`. Vérifie que le jeu est bien fermé
+pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
+
+**Désinstaller :** supprime `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode`.
+
+### Touches
+
+| Touche | Action |
+|---|---|
+| **F4** | Ouvrir / fermer le menu (modifiable dans `ZombieMode.ini`) |
+| **↑ / ↓** | Se déplacer dans le menu |
+| **Entrée** / **→** | Valider |
+| **Retour arrière** / **←** / **Échap** | Revenir |
+| **Inser** | Recharger le mod (ViceHook) |
+| Manette | Croix directionnelle, **A** pour valider, **B** pour revenir |
+
+### Réglages
+
+`mods\ZombieMode.ini` (relance le jeu après un changement) :
+
+| Clé | Défaut | Rôle |
+|---|---|---|
+| `[touches] menu` | `115` | Touche du menu, code de touche Windows (115 = F4) |
+| `[monde] rayon_vide` | `300` | Rayon (m) vidé des PNJ |
+| `[monde] rayon_vehicules` | `1500` | Rayon (m) vidé des véhicules |
+| `[jeu] argent_depart` | `500` | Argent de départ |
+| `[jeu] heure` | `0` | Heure imposée pendant le mode, `-1` garde celle du jeu |
+| `[jeu] bonus_chance` | `4` | % de chances qu'un zombie tué laisse un bonus |
+| `[sons] volume` / `volume_zombies` | `80` / `100` | Volumes |
+
+**Zones** — `mods\ZombieMode\zones.txt`, une par ligne : `Nom | x, y, z, cap | rayon`. Le bouton
+**Copier ma position** du menu copie ta position actuelle (`x, y, z, cap`) dans le presse-papiers.
+
+### Sons
+
+La release contient les sons de l'interface, des manches, de la boutique et de la boîte mystère, tous faits pour ce
+projet. **Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.** Ajoute tes propres
+fichiers WAV (PCM 16 bits) dans `mods\ZombieMode\sons\` :
+
+| Fichier | Joué quand |
+|---|---|
+| `zombies\*.wav` | voix des zombies, placées en 3D autour de toi |
+| `zombies\cri\*.wav` | cris quand un zombie est tout près |
+| `bonus_mort_instantanee.wav`, `bonus_points_doubles.wav`, `bonus_munitions_max.wav`, `bonus_nuke.wav` | un bonus est utilisé |
+| `premiere_manche.wav` | début de la première manche (facultatif) |
+
+### Compiler soi-même
+
+Il faut Visual Studio 2022 Build Tools (C++). Lance `build.bat` : il produit `build\ViceHook.dll` et
+`build\ZombieMode.asi`. Les images de la boîte se refont avec `tools\box-render\render.js` (voir la section anglaise).
+
+---
+
+## Credits / Crédits
+
+Leonida Undead stands on the work of these projects — thank you. / Leonida Undead repose sur ces projets — merci.
+
+| Project / Projet | By / Par | Licence | Role / Rôle |
+|---|---|---|---|
+| [ViceHook](https://github.com/0x000NULL/vicehook) | Ethan Aldrich (0x000NULL) · [`larp-support` branch](https://github.com/ACDevkit/vicehook) by ACDevkit | MIT | Script hook, `.asi` loader, overlay, input — extended here with additive tinted images, texture preloading and the Georgia font |
+| [Kerosene](https://github.com/ACDevkit/Kerosene) | ACDevkit & contributors | MIT | Ped creation, weapon give / removal, weapon table |
+| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | — | The mod menu that inspired the F4 menu; zombie model names |
+| [MinHook](https://github.com/TsudaKageyu/minhook) | Tsuda Kageyu | BSD 2-Clause | Function hooking (inside ViceHook) |
+| [ScriptHook VI](https://github.com/modpapi/scripthook-vi) NativeDB | modpapi & contributors | CC BY 4.0 | GTA VI native names and ids |
+| [VODKA](https://github.com/skuza-oss/vodka) | skuza | — | The runtime this mod is made and tested on |
+| [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) · larp (LarpCity) | their authors | — | Runtimes ViceHook targets |
+
+**Techniques and references / Techniques et références**
+
+- 3D mystery box: signed distance functions, smooth unions and fractal noise from [Inigo Quilez's articles](https://iquilezles.org/articles/);
+  Henyey–Greenstein phase function for the light in the fog; [ACES filmic curve fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) by Krzysztof Narkowicz.
+- Synthesised sounds: Schroeder reverberator (M. R. Schroeder, 1962), band-pass filter from Robert Bristow-Johnson's *Audio EQ Cookbook*.
+- Microsoft Direct2D, DirectWrite, WIC, XAudio2, X3DAudio, Media Foundation · Node.js · Python, NumPy, Pillow.
+- Fonts: Bahnschrift, Georgia, Impact, Segoe UI (Windows system fonts, not redistributed).
+
+Full licences and notices: [THIRD-PARTY.md](THIRD-PARTY.md).
+
+---
+
+<sub>Leonida Undead is a fan-made, non-commercial single-player mod. It contains no game code, data or assets.
+GTA VI and its weapon and brand names are trademarks of Rockstar Games / Take-Two Interactive; this project is not
+affiliated with or endorsed by them. Use mods offline only, at your own risk. ·
+Mod fait par un fan, non commercial, pour le solo uniquement. Aucun fichier du jeu n'est inclus.</sub>

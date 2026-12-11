@@ -1,0 +1,38 @@
+# Third-party material / Code et données de tiers
+
+Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following, each under its own licence.
+
+| What | Author / source | Licence | Used for |
+|---|---|---|---|
+| **ViceHook** | Ethan Aldrich ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook)), `larp-support` branch by [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook) | MIT — `third_party/vicehook/LICENSE`, notices in `third_party/vicehook/NOTICE.md` | Script hook and `.asi` loader, native calls, overlay, input. Shipped as `ViceHook.dll`, extended here (see below). |
+| **Kerosene** | [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) | MIT — `third_party/LICENSE-Kerosene` | Ped creation sequence, weapon give / removal method, weapon table (`src/weapons_table.inc`). |
+| **MinHook** | Tsuda Kageyu, [TsudaKageyu/minhook](https://github.com/TsudaKageyu/minhook) | BSD 2-Clause — `third_party/minhook/LICENSE.txt` | Function hooks inside ViceHook. |
+| **GTA VI NativeDB** | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) | CC BY 4.0 | Native names and ids (through ViceHook's `natives.h`). |
+| **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | see its repository | Mod menu that inspired the F4 menu; zombie model names list. No code copied. |
+
+## Changes to ViceHook in this repository
+
+`third_party/vicehook/src/overlay.cpp` and `sdk/inc/main.h` add:
+
+- `drawImageAdd(texture, x, y, w, h, tint)`: additive, tinted image drawing (light layers of the mystery box), blended on the CPU into the overlay picture;
+- `preloadTextures(ids, n)` / `releaseTexture(id)`: decode textures ahead of time on a worker thread, free them after a game;
+- font 5 (Georgia) for `drawTextFont`.
+
+## Runtime (not included)
+
+- [VODKA](https://github.com/skuza-oss/vodka) by skuza (fork of larp), or another runtime that loads ViceHook ([VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA), LarpCity's larp).
+- Microsoft Windows APIs: Direct2D, DirectWrite, Windows Imaging Component, XAudio2, X3DAudio, Media Foundation.
+- Fonts Bahnschrift, Georgia, Impact and Segoe UI come with Windows and are not redistributed.
+
+## References used to make the assets
+
+- Signed distance functions, smooth operations and fractal noise: articles by [Inigo Quilez](https://iquilezles.org/articles/).
+- Henyey–Greenstein phase function for the light in the fog (L. G. Henyey, J. L. Greenstein, 1941).
+- ACES filmic tone-mapping curve fit by [Krzysztof Narkowicz](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/).
+- Schroeder reverberator (M. R. Schroeder, *Natural sounding artificial reverberation*, 1962) and Robert Bristow-Johnson's *Audio EQ Cookbook* band-pass filter, for the synthesised sounds.
+- Tools: [Node.js](https://nodejs.org/) (3D renderer), [Python](https://www.python.org/), [NumPy](https://numpy.org/) and [Pillow](https://python-pillow.org/) (sounds and page images).
+
+## Game
+
+No game code, data or assets are included. GTA VI, its weapon and brand names are trademarks of Rockstar Games /
+Take-Two Interactive. This project is not affiliated with or endorsed by them, nor by the authors of the tools above.
