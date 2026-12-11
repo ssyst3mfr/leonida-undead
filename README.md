@@ -62,7 +62,7 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist). Replace `ViceHook.dll` if asked: this build adds what the mystery box needs.
    - VIctory: `%LOCALAPPDATA%\victory\mods`.
-4. Start the game, load your save, press **F4**, choose **Lancer le mode zombie** and pick a zone.
+4. Start the game, load your save, press **F4**, choose **Start zombie mode** and pick a zone.
 
 ```
 vodka\
@@ -95,13 +95,14 @@ vodka\
 
 | Key | Default | Meaning |
 |---|---|---|
-| `[touches] menu` | `115` | Menu key, Windows virtual-key code (115 = F4) |
-| `[monde] rayon_vide` | `300` | Radius (m) cleared of NPCs |
-| `[monde] rayon_vehicules` | `1500` | Radius (m) cleared of vehicles |
-| `[jeu] argent_depart` | `500` | Starting money |
-| `[jeu] heure` | `0` | Hour forced during the mode, `-1` keeps the game's |
-| `[jeu] bonus_chance` | `4` | % chance that a kill drops a power-up |
-| `[sons] volume` / `volume_zombies` | `80` / `100` | Volumes |
+| `[keys] menu` | `115` | Menu key, Windows virtual-key code (115 = F4) |
+| `[game] language` | `en` | `en` English, `fr` French — also switchable live from the F4 menu (**Language**) |
+| `[world] clear_radius` | `300` | Radius (m) cleared of NPCs |
+| `[world] vehicle_radius` | `1500` | Radius (m) cleared of vehicles |
+| `[game] start_money` | `500` | Starting money |
+| `[game] hour` | `0` | Hour forced during the mode, `-1` keeps the game's |
+| `[game] bonus_chance` | `4` | % chance that a kill drops a power-up |
+| `[sound] volume` / `zombie_volume` | `80` / `100` | Volumes |
 
 **Zones** — `mods\ZombieMode\zones.txt`, one per line: `Name | x, y, z, heading | radius`. **Copier ma position** in the
 menu copies your current `x, y, z, heading` to the clipboard.
@@ -188,7 +189,8 @@ Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
    dont la boîte mystère a besoin.
    - Avec VIctory, le dossier est `%LOCALAPPDATA%\victory\mods`.
 4. Lance le jeu et charge ta partie.
-5. Appuie sur **F4** → **Lancer le mode zombie** → choisis une zone. Bonne chance.
+5. Le mode est en anglais par défaut : appuie sur **F4** → **Language** pour passer en **Français**.
+6. Appuie sur **F4** → **Lancer le mode zombie** → choisis une zone. Bonne chance.
 
 ```
 vodka\
@@ -224,13 +226,14 @@ pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
 | Clé | Défaut | Rôle |
 |---|---|---|
-| `[touches] menu` | `115` | Touche du menu, code de touche Windows (115 = F4) |
-| `[monde] rayon_vide` | `300` | Rayon (m) vidé des PNJ |
-| `[monde] rayon_vehicules` | `1500` | Rayon (m) vidé des véhicules |
-| `[jeu] argent_depart` | `500` | Argent de départ |
-| `[jeu] heure` | `0` | Heure imposée pendant le mode, `-1` garde celle du jeu |
-| `[jeu] bonus_chance` | `4` | % de chances qu'un zombie tué laisse un bonus |
-| `[sons] volume` / `volume_zombies` | `80` / `100` | Volumes |
+| `[keys] menu` | `115` | Touche du menu, code de touche Windows (115 = F4) |
+| `[game] language` | `en` | `en` anglais, `fr` français — aussi depuis le menu F4 (**Language** / **Langue**), sans relancer |
+| `[world] clear_radius` | `300` | Rayon (m) vidé des PNJ |
+| `[world] vehicle_radius` | `1500` | Rayon (m) vidé des véhicules |
+| `[game] start_money` | `500` | Argent de départ |
+| `[game] hour` | `0` | Heure imposée pendant le mode, `-1` garde celle du jeu |
+| `[game] bonus_chance` | `4` | % de chances qu'un zombie tué laisse un bonus |
+| `[sound] volume` / `zombie_volume` | `80` / `100` | Volumes |
 
 **Zones** — `mods\ZombieMode\zones.txt`, une par ligne : `Nom | x, y, z, cap | rayon`. Le bouton
 **Copier ma position** du menu copie ta position actuelle (`x, y, z, cap`) dans le presse-papiers.

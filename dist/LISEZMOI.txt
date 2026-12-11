@@ -7,6 +7,7 @@ INSTALLATION (VODKA)
   2. Copie le CONTENU du dossier "mods" de cette archive dans le dossier "mods" a cote de vodka.exe
      (cree-le s'il n'existe pas). Accepte de remplacer ViceHook.dll si on te le demande.
   3. Lance le jeu, charge ta partie, appuie sur F4.
+     Le mode est en anglais par defaut : F4 > Language > Francais (ou language=fr dans ZombieMode.ini).
 
   Autre runtime (VIctory, larp) : meme chose dans son dossier de mods
   (VIctory : %LOCALAPPDATA%\victory\mods).

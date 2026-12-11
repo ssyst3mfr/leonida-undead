@@ -204,6 +204,10 @@ struct Config {
     int bonusChance = 4;  // % de chances qu'un zombie tue laisse un bonus
 } C;
 
+// Langue des textes a l'ecran : anglais par defaut, francais avec [game] language=fr (ou depuis le menu F4).
+bool g_en = true;
+const char* T(const char* fr, const char* en) { return g_en ? en : fr; }
+
 // Effets d'interface declenches par le jeu
 struct Popup {
     std::string text;
@@ -219,43 +223,60 @@ void popup(const std::string& s, uint32_t color) {
     g_popups.push_back({s, color, now(), float(int(GetTickCount() % 7) - 3) * 0.004f});
 }
 
+const char* const kDefaultIni =
+    "; Leonida Undead - settings (restart the game after a change)\n"
+    "[keys]\n"
+    "; key that opens the menu, Windows virtual-key code in decimal: 115 = F4, 114 = F3, 122 = F11, 45 = Insert\n"
+    "menu=115\n"
+    "[world]\n"
+    "; radius in metres around you where NPCs are removed\n"
+    "clear_radius=300\n"
+    "; radius in metres where every vehicle is removed (except yours)\n"
+    "vehicle_radius=1500\n"
+    "[game]\n"
+    "; language of the texts: en = English, fr = Francais (also in the F4 menu)\n"
+    "language=en\n"
+    "start_money=500\n"
+    "; in-game hour during the mode (0 = midnight, -1 = keep the game's time)\n"
+    "hour=0\n"
+    "; chance in percent that a killed zombie drops a power-up\n"
+    "bonus_chance=4\n"
+    "[sound]\n"
+    "; 0 = muted, 100 = full volume\n"
+    "volume=80\n"
+    "; zombie voices, in percent of the main volume (0 = muted)\n"
+    "zombie_volume=100\n";
+
+// Cle anglaise, sinon l'ancienne cle francaise (fichiers d'avant la traduction), sinon la valeur par defaut.
+int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, const wchar_t* oldSec, const wchar_t* oldKey, int def) {
+    const int old = int(GetPrivateProfileIntW(oldSec, oldKey, def, ini.c_str()));
+    return int(GetPrivateProfileIntW(sec, key, old, ini.c_str()));
+}
+
+void saveLanguage() {
+    WritePrivateProfileStringW(L"game", L"language", g_en ? L"en" : L"fr", (g_dir + L"\\ZombieMode.ini").c_str());
+}
+
 void loadConfig() {
     const std::wstring ini = g_dir + L"\\ZombieMode.ini";
     if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
         FILE* f = nullptr;
         if (_wfopen_s(&f, ini.c_str(), L"w") == 0 && f) {
-            fputs("; Mode Zombie - reglages (relance le jeu apres un changement)\n"
-                  "[touches]\n"
-                  "; touche qui ouvre le menu, code de touche Windows en decimal : 115 = F4, 114 = F3, 122 = F11, 45 = Inser\n"
-                  "menu=115\n"
-                  "[monde]\n"
-                  "; rayon en metres autour de toi ou les PNJ sont retires\n"
-                  "rayon_vide=300\n"
-                  "; rayon en metres ou tous les vehicules sont retires (sauf le tien)\n"
-                  "rayon_vehicules=1500\n"
-                  "[jeu]\n"
-                  "argent_depart=500\n"
-                  "; heure du jeu pendant le mode (0 = minuit, -1 = ne pas changer l'heure)\n"
-                  "heure=0\n"
-                  "; chance en %% qu'un zombie tue donne un bonus\n"
-                  "bonus_chance=4\n"
-                  "[sons]\n"
-                  "; 0 = muet, 100 = plein volume\n"
-                  "volume=80\n"
-                  "; voix des zombies, en %% du volume general (0 = muettes)\n"
-                  "volume_zombies=100\n",
-                  f);
+            fputs(kDefaultIni, f);
             fclose(f);
         }
     }
-    C.openKey = int(GetPrivateProfileIntW(L"touches", L"menu", VK_F4, ini.c_str()));
-    C.volume = std::clamp<int>(int(GetPrivateProfileIntW(L"sons", L"volume", 80, ini.c_str())), 0, 100);
-    C.zombieVolume = std::clamp<int>(int(GetPrivateProfileIntW(L"sons", L"volume_zombies", 100, ini.c_str())), 0, 200);
-    C.clearRadius = float(std::clamp<int>(int(GetPrivateProfileIntW(L"monde", L"rayon_vide", 300, ini.c_str())), 40, 1000));
-    C.vehicleRadius = float(std::clamp<int>(int(GetPrivateProfileIntW(L"monde", L"rayon_vehicules", 1500, ini.c_str())), 100, 5000));
-    C.startMoney = std::max(0, int(GetPrivateProfileIntW(L"jeu", L"argent_depart", 500, ini.c_str())));
-    C.nightHour = std::clamp<int>(int(GetPrivateProfileIntW(L"jeu", L"heure", 0, ini.c_str())), -1, 23);
-    C.bonusChance = std::clamp<int>(int(GetPrivateProfileIntW(L"jeu", L"bonus_chance", 4, ini.c_str())), 0, 100);
+    C.openKey = iniInt(ini, L"keys", L"menu", L"touches", L"menu", VK_F4);
+    C.volume = std::clamp(iniInt(ini, L"sound", L"volume", L"sons", L"volume", 80), 0, 100);
+    C.zombieVolume = std::clamp(iniInt(ini, L"sound", L"zombie_volume", L"sons", L"volume_zombies", 100), 0, 200);
+    C.clearRadius = float(std::clamp(iniInt(ini, L"world", L"clear_radius", L"monde", L"rayon_vide", 300), 40, 1000));
+    C.vehicleRadius = float(std::clamp(iniInt(ini, L"world", L"vehicle_radius", L"monde", L"rayon_vehicules", 1500), 100, 5000));
+    C.startMoney = std::max(0, iniInt(ini, L"game", L"start_money", L"jeu", L"argent_depart", 500));
+    C.nightHour = std::clamp(iniInt(ini, L"game", L"hour", L"jeu", L"heure", 0), -1, 23);
+    C.bonusChance = std::clamp(iniInt(ini, L"game", L"bonus_chance", L"jeu", L"bonus_chance", 4), 0, 100);
+    wchar_t lang[16] = {};
+    GetPrivateProfileStringW(L"game", L"language", L"en", lang, 16, ini.c_str());
+    g_en = towlower(lang[0]) != L'f';
     logf("reglages: touche menu %d, rayon PNJ %.0f m, rayon vehicules %.0f m, argent de depart %d", C.openKey,
          C.clearRadius, C.vehicleRadius, C.startMoney);
 }
@@ -988,11 +1009,11 @@ float speedOf(const Zombie& z) { return std::min(1.5f, g_species[z.species].spee
 
 const char* specialName(int tier) {
     switch (tier) {
-    case 1: return "LA MEUTE";
-    case 2: return "CHIENS ET COYOTES";
-    case 3: return "LA CHARGE";
-    case 4: return "LES FAUVES";
-    default: return "LE TIGRE";
+    case 1: return T("LA MEUTE", "THE PACK");
+    case 2: return T("CHIENS ET COYOTES", "DOGS AND COYOTES");
+    case 3: return T("LA CHARGE", "THE CHARGE");
+    case 4: return T("LES FAUVES", "THE BIG CATS");
+    default: return T("LE TIGRE", "THE TIGER");
     }
 }
 
@@ -1046,7 +1067,7 @@ extern int g_page;
 
 void saveZones() {
     std::string out =
-        "# Zones du mode zombie, une par ligne :   Nom | x, y, z, cap | rayon en metres\n"
+        "# Zombie mode zones, one per line:   Name | x, y, z, heading | radius in metres\n"
         ;
     for (const Zone& z : g_zones)
         out += fmt("%s | %.2f, %.2f, %.2f, %.1f | %.0f\n", z.name.c_str(), z.pos.x, z.pos.y, z.pos.z, z.heading, z.radius);
@@ -1074,9 +1095,9 @@ void loadZones() {
     if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) {
         CreateDirectoryW((g_dir + L"\\ZombieMode").c_str(), nullptr);
         if (_wfopen_s(&f, path.c_str(), L"wb") == 0 && f) {
-            fputs("# Zones du mode zombie, une par ligne :   Nom | x, y, z, cap | rayon en metres\n"
-                  "# x, y, z, cap : menu F4 > \xC2\xAB Copier ma position \xC2\xBB. Rayon : 150 si absent.\n"
-                  "# Exemple :   Plage | 1234.56, -789.01, 12.34, 90.0 | 150\n",
+            fputs("# Zombie mode zones, one per line:   Name | x, y, z, heading | radius in metres\n"
+                  "# x, y, z, heading: F4 menu > \"Copy my position\". Radius: 150 if missing.\n"
+                  "# Example:   Beach | 1234.56, -789.01, 12.34, 90.0 | 150\n",
                   f);
             fclose(f);
         }
@@ -1136,7 +1157,9 @@ void copyPosition() {
         CloseClipboard();
     }
     logf("position copiee : %s", s.c_str());
-    notify(ok ? "Position copi\xC3\xA9" "e : " + s : "Presse-papier indisponible. Position (aussi dans ZombieMode.log) : " + s);
+    notify(ok ? T("Position copi\xC3\xA9" "e : ", "Position copied: ") + s
+              : T("Presse-papier indisponible. Position (aussi dans ZombieMode.log) : ",
+                  "Clipboard unavailable. Position (also in ZombieMode.log): ") + s);
 }
 
 // Teleportation avec chargement du decor (fibre de travail : elle attend le jeu).
@@ -1494,7 +1517,7 @@ void spawnZombie() {
             logf("modele %s abandonne apres 3 echecs", name);
             bool any = false;
             for (const ZModel& o : g_models) any = any || o.ok;
-            if (!any) notify("Mode zombie : impossible de creer des zombies (voir ZombieMode.log)");
+            if (!any) notify(T("Mode zombie : impossible de cr\xC3\xA9" "er des zombies (voir ZombieMode.log)", "Zombie mode: could not create zombies (see ZombieMode.log)"));
         }
         return;
     }
@@ -1554,14 +1577,14 @@ void startRound(int n) {
         g_maxAlive = std::min(g_toSpawn, 12);
         g_runnerChance = 1.f;
         g_spawnEvery = 400;
-        g_banner = fmt("MANCHE %d : %s", n, specialName(tierOf(n)));
+        g_banner = fmt(T("MANCHE %d : %s", "ROUND %d: %s"), n, specialName(tierOf(n)));
     } else {
         g_queue.clear();
         g_toSpawn = std::min(4 + 2 * n + (n * n) / 4, 150);
         g_maxAlive = std::min(5 + n, 16);
         g_runnerChance = std::min(0.85f, 0.15f + 0.1f * float(n - 1));
         g_spawnEvery = uint64_t(std::max(450, 1600 - 110 * n));
-        g_banner = fmt("MANCHE %d", n);
+        g_banner = fmt(T("MANCHE %d", "ROUND %d"), n);
     }
     g_nextSpawn = now() + 1500;
     g_phase = Phase::Wave;
@@ -1579,18 +1602,20 @@ void startRound(int n) {
 // ---------------------------------------------------------------------------------------------------------------
 enum BonusId { B_INSTA, B_DOUBLE, B_AMMO, B_NUKE, B_COUNT };
 struct BonusDef {
-    const char* name;
+    const char* fr;
+    const char* en;
     const char* what;
     double ms;    // duree, 0 = immediat
     float weight; // chances relatives au tirage
     Sfx sfx;
 };
 const BonusDef kBonus[B_COUNT] = {
-    {"Mort instantan\xC3\xA9" "e", "une balle suffit, partout", 30000, 1.f, S_B_INSTA},
-    {"Points doubl\xC3\xA9s", "argent x2 par zombie tu\xC3\xA9", 60000, 1.f, S_B_DOUBLE},
-    {"Munitions max", "toutes tes armes pleines", 0, 1.f, S_B_AMMO},
-    {"Nuke", "tous les zombies br\xC3\xBBlent", 0, 0.8f, S_B_NUKE},
+    {"Mort instantan\xC3\xA9" "e", "Instant Kill", "une balle suffit, partout", 30000, 1.f, S_B_INSTA},
+    {"Points doubl\xC3\xA9s", "Double Cash", "argent x2 par zombie tu\xC3\xA9", 60000, 1.f, S_B_DOUBLE},
+    {"Munitions max", "Full Ammo", "toutes tes armes pleines", 0, 1.f, S_B_AMMO},
+    {"Nuke", "Nuke", "tous les zombies br\xC3\xBBlent", 0, 0.8f, S_B_NUKE},
 };
+const char* bonusName(int b) { return T(kBonus[b].fr, kBonus[b].en); }
 constexpr uint32_t kToxic = 0x7BE86AFFu;  // vert des bonus
 int g_bonusInv[B_COUNT] = {};
 double g_bonusLeft[B_COUNT] = {};  // ms restantes des bonus en cours
@@ -1616,7 +1641,7 @@ void maybeDropBonus() {
     g_bonusFx = pick;
     g_bonusFxAt = now();
     play(S_BONUS_GET);
-    logf("bonus obtenu : %s (%d en reserve)", kBonus[pick].name, g_bonusInv[pick]);
+    logf("bonus obtenu : %s (%d en reserve)", kBonus[pick].fr, g_bonusInv[pick]);
 }
 
 int rewardOf(const Zombie& z) {
@@ -1751,7 +1776,7 @@ void useBonus(int b) {
         break;
     }
     }
-    notify(fmt("%s !", kBonus[b].name));
+    notify(fmt(T("%s !", "%s!"), bonusName(b)));
 }
 
 // Chaque image : durees, brulures de la nuke, le joueur jamais en feu pendant la nuke.
@@ -1939,17 +1964,17 @@ void startMode(int zone) {
             g_owned.push_back(g_batHash);
             logf("batte donnee (%08X)", g_batHash);
         } else {
-            notify("Mode zombie : la batte n'a pas pu etre donnee (voir ZombieMode.log)");
+            notify(T("Mode zombie : la batte n'a pas pu \xC3\xAAtre donn\xC3\xA9" "e (voir ZombieMode.log)", "Zombie mode: the bat could not be given (see ZombieMode.log)"));
         }
         setHealth(p, maxHealth(p));
         if (g_phase != Phase::Preparing) return;  // arrete entre-temps
         g_phase = Phase::Intermission;
         g_phaseUntil = now() + 6000;
-        g_banner = "SURVIS";
+        g_banner = T("SURVIS", "SURVIVE");
         g_bannerUntil = now() + 3000;
         g_popups.clear();
         g_overAt = g_endFxAt = g_roundFxAt = 0;
-        notify("Survis le plus longtemps possible. F4 : boutique.");
+        notify(T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
     });
 }
 
@@ -1988,7 +2013,8 @@ void stopMode(const char* why) {
         g_zone = -1;
         g_outSince = 0;
         g_phase = Phase::Off;
-        notify(fmt("Mode zombie termine : manche %d, %d zombies tues. Tes armes t'ont ete rendues.", g_round, g_kills));
+        notify(fmt(T("Mode zombie termin\xC3\xA9 : manche %d, %d zombies tu\xC3\xA9s. Tes armes t'ont \xC3\xA9t\xC3\xA9 rendues.",
+                 "Zombie mode over: round %d, %d zombies killed. Your weapons are back."), g_round, g_kills));
     });
 }
 
@@ -1997,7 +2023,8 @@ void stopMode(const char* why) {
 // ---------------------------------------------------------------------------------------------------------------
 enum class Kind { Weapon, Thrown, Ammo, Heal, MaxHp, Speed };
 struct ShopItem {
-    const char* name;
+    const char* fr;
+    const char* en;
     int price;
     Kind kind;
     std::vector<uint32_t> cands;
@@ -2005,28 +2032,29 @@ struct ShopItem {
     bool resolved = false;
 };
 std::vector<ShopItem> g_shop = {
-    {"Machette", 500, Kind::Weapon, {0xED6E6008u}},
-    {"Couteau de combat", 400, Kind::Weapon, {0x4969611Cu}},
+    {"Machette", "Machete", 500, Kind::Weapon, {0xED6E6008u}},
+    {"Couteau de combat", "Combat Knife", 400, Kind::Weapon, {0x4969611Cu}},
     // Vraies armes du jeu (les objets generiques « Pistol », « SMG »... tiraient sans aucun son).
-    {"Pistolet Klose K17", 600, Kind::Weapon, {0x5875B5DCu}},
-    {"Pistolet Girardi ES9", 800, Kind::Weapon, {0x362C337Eu}},
-    {"Pistolet automatique Scorpio Akulus", 1200, Kind::Weapon, {0xA96D4140u}},
-    {"Revolver Wortham WCR1", 1300, Kind::Weapon, {0x40C2BFB8u}},
-    {"Pistolet-mitrailleur Vom Feuer VF5", 1600, Kind::Weapon, {0x9B877501u}},
-    {"Fusil à pompe Girardi AZ1200", 1800, Kind::Weapon, {0x2E40179Cu}},
-    {"Fusil d'assaut Duke 556", 2500, Kind::Weapon, {0x298D4E30u}},
-    {"Fusil d'assaut Kozlov KZ-59", 2800, Kind::Weapon, {0x5DD5E66Du}},
-    {"Fusil de précision Hillinger M306", 3000, Kind::Weapon, {0xACBF3E81u}},
-    {"Mitrailleuse AdB M350", 4000, Kind::Weapon, {0xD1882243u}},
-    {"Lance-roquettes Hauners H-AT", 7500, Kind::Weapon, {0x1FEF3CBDu}},
-    {"Cocktails Molotov", 700, Kind::Thrown, {0x517AB3F0u}},
-    {"Grenades", 900, Kind::Thrown, {0xC24E18BFu}},
-    {"Munitions (toutes les armes)", 400, Kind::Ammo, {}},
-    {"Soins complets", 250, Kind::Heal, {}},
-    {"Santé max +50 (x3 max)", 1500, Kind::MaxHp, {}},
-    {"Adrénaline (vitesse +15 %)", 2000, Kind::Speed, {}},
+    {"Pistolet Klose K17", "Klose K17 Pistol", 600, Kind::Weapon, {0x5875B5DCu}},
+    {"Pistolet Girardi ES9", "Girardi ES9 Pistol", 800, Kind::Weapon, {0x362C337Eu}},
+    {"Pistolet automatique Scorpio Akulus", "Scorpio Akulus Machine Pistol", 1200, Kind::Weapon, {0xA96D4140u}},
+    {"Revolver Wortham WCR1", "Wortham WCR1 Revolver", 1300, Kind::Weapon, {0x40C2BFB8u}},
+    {"Pistolet-mitrailleur Vom Feuer VF5", "Vom Feuer VF5 SMG", 1600, Kind::Weapon, {0x9B877501u}},
+    {"Fusil à pompe Girardi AZ1200", "Girardi AZ1200 Shotgun", 1800, Kind::Weapon, {0x2E40179Cu}},
+    {"Fusil d'assaut Duke 556", "Duke 556 Assault Rifle", 2500, Kind::Weapon, {0x298D4E30u}},
+    {"Fusil d'assaut Kozlov KZ-59", "Kozlov KZ-59 Assault Rifle", 2800, Kind::Weapon, {0x5DD5E66Du}},
+    {"Fusil de précision Hillinger M306", "Hillinger M306 Sniper Rifle", 3000, Kind::Weapon, {0xACBF3E81u}},
+    {"Mitrailleuse AdB M350", "AdB M350 Machine Gun", 4000, Kind::Weapon, {0xD1882243u}},
+    {"Lance-roquettes Hauners H-AT", "Hauners H-AT Rocket Launcher", 7500, Kind::Weapon, {0x1FEF3CBDu}},
+    {"Cocktails Molotov", "Molotov Cocktails", 700, Kind::Thrown, {0x517AB3F0u}},
+    {"Grenades", "Grenades", 900, Kind::Thrown, {0xC24E18BFu}},
+    {"Munitions (toutes les armes)", "Ammo (all weapons)", 400, Kind::Ammo, {}},
+    {"Soins complets", "Full Heal", 250, Kind::Heal, {}},
+    {"Santé max +50 (x3 max)", "Max Health +50 (x3 max)", 1500, Kind::MaxHp, {}},
+    {"Adrénaline (vitesse +15 %)", "Adrenaline (speed +15%)", 2000, Kind::Speed, {}},
 };
 bool g_buying = false;
+const char* itemName(const ShopItem& it) { return T(it.fr, it.en); }
 
 bool owns(uint32_t h) { return std::find(g_owned.begin(), g_owned.end(), h) != g_owned.end(); }
 
@@ -2039,12 +2067,12 @@ int priceOf(const ShopItem& it) {
 std::string money(int v);
 
 void buy(ShopItem& it) {
-    if (!playing()) { notify("Lance d'abord le mode zombie pour acheter."); return; }
+    if (!playing()) { notify(T("Lance d'abord le mode zombie pour acheter.", "Start zombie mode first to buy.")); return; }
     if (g_buying) return;
-    if (it.kind == Kind::MaxHp && g_hpUpgrades >= 3) { notify("Sante max deja au plus haut."); return; }
-    if (it.kind == Kind::Speed && g_fast) { notify("Tu as deja l'adrenaline."); return; }
+    if (it.kind == Kind::MaxHp && g_hpUpgrades >= 3) { notify(T("Sant\xC3\xA9 max d\xC3\xA9j\xC3\xA0 au plus haut.", "Max health already at its highest.")); return; }
+    if (it.kind == Kind::Speed && g_fast) { notify(T("Tu as d\xC3\xA9j\xC3\xA0 l'adr\xC3\xA9naline.", "You already have adrenaline.")); return; }
     const int price = priceOf(it);
-    if (g_money < price) { play(S_DENY); notify(fmt("Pas assez d'argent : il faut %s.", money(price).c_str())); return; }
+    if (g_money < price) { play(S_DENY); notify(fmt(T("Pas assez d'argent : il faut %s.", "Not enough money: you need %s."), money(price).c_str())); return; }
     g_money -= price;
     g_buying = true;
     ShopItem* item = &it;
@@ -2066,34 +2094,34 @@ void buy(ShopItem& it) {
             if (ok && !owns(item->hash)) g_owned.push_back(item->hash);
             // Une arme remplacee (2 armes longues, 2 de poing, 1 de melee) n'est plus a nous.
             g_owned.erase(std::remove_if(g_owned.begin(), g_owned.end(), [&](uint32_t h) { return !carried(p, h); }), g_owned.end());
-            done = had ? fmt("%s rechargee", item->name) : fmt("%s achetee", item->name);
+            done = fmt(had ? T("%s : recharg\xC3\xA9", "%s refilled") : T("%s : achet\xC3\xA9", "%s bought"), itemName(*item));
             break;
         }
         case Kind::Ammo:
             for (uint32_t h : g_owned)
                 if (carried(p, h)) fillAmmo(p, h);
-            done = "Munitions rechargees";
+            done = T("Munitions recharg\xC3\xA9" "es", "Ammo refilled");
             break;
         case Kind::Heal:
             setHealth(p, maxHealth(p));
-            done = "Soigne";
+            done = T("Soign\xC3\xA9", "Healed");
             break;
         case Kind::MaxHp: {
             const int mx = maxHealth(p) + 50;
             vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, mx);
             setHealth(p, mx);
             ++g_hpUpgrades;
-            done = fmt("Sante max : %d", mx);
+            done = fmt(T("Sant\xC3\xA9 max : %d", "Max health: %d"), mx);
             break;
         }
         case Kind::Speed:
             g_fast = true;
-            done = "Adrenaline : tu cours plus vite";
+            done = T("Adr\xC3\xA9naline : tu cours plus vite", "Adrenaline: you run faster");
             break;
         }
         if (!ok) {
             g_money += price;
-            notify(fmt("%s : achat impossible, argent rendu (voir ZombieMode.log)", item->name));
+            notify(fmt(T("%s : achat impossible, argent rendu (voir ZombieMode.log)", "%s: purchase failed, money refunded (see ZombieMode.log)"), itemName(*item)));
         } else {
             notify(done);
             popup(fmt("-%d", price), 0xE05050FF);
@@ -2121,6 +2149,14 @@ std::string money(int v) {
         if (i && (s.size() - i) % 3 == 0) out += ' ';
         out += s[i];
     }
+    if (g_en) {
+        out.clear();
+        for (size_t i = 0; i < s.size(); ++i) {
+            if (i && (s.size() - i) % 3 == 0) out += ',';
+            out += s[i];
+        }
+        return (v < 0 ? "-$" : "$") + out;
+    }
     return (v < 0 ? "-" : "") + out + " $";
 }
 
@@ -2138,28 +2174,30 @@ struct Row {
 struct BoxWeapon {
     const char* name;
     const char* kind;
+    const char* kindEn;
     uint32_t hash;
     int tier;   // 0 ordinaire, 1 rare, 2 maudite, 3 demoniaque
     int model;  // silhouette 3D : voir kBoxModel
 };
 const BoxWeapon kBox[] = {
-    {"Klose K17", "Pistolet", 0x5875B5DCu, 0, 0},
-    {"Girardi ES9", "Pistolet", 0x362C337Eu, 0, 0},
-    {"Wortham WCR1", "Revolver", 0x40C2BFB8u, 0, 1},
-    {"Scorpio Akulus", "Pistolet automatique", 0xA96D4140u, 0, 2},
-    {"Vom Feuer VF5", "Pistolet-mitrailleur", 0x9B877501u, 1, 2},
-    {"Girardi AZ1200", "Fusil \xC3\xA0 pompe", 0x2E40179Cu, 1, 3},
-    {"Duke 556", "Fusil d'assaut", 0x298D4E30u, 1, 4},
-    {"Kozlov KZ-59", "Fusil d'assaut", 0x5DD5E66Du, 1, 4},
-    {"Hillinger M306", "Fusil de pr\xC3\xA9" "cision", 0xACBF3E81u, 2, 5},
-    {"Fairview FF-50", "Fusil de pr\xC3\xA9" "cision", 0xF6F083A9u, 2, 5},
-    {"AdB M350", "Mitrailleuse", 0xD1882243u, 2, 6},
-    {"Hauners H-AT", "Lance-roquettes", 0x1FEF3CBDu, 3, 7},
+    {"Klose K17", "Pistolet", "Pistol", 0x5875B5DCu, 0, 0},
+    {"Girardi ES9", "Pistolet", "Pistol", 0x362C337Eu, 0, 0},
+    {"Wortham WCR1", "Revolver", "Revolver", 0x40C2BFB8u, 0, 1},
+    {"Scorpio Akulus", "Pistolet automatique", "Machine Pistol", 0xA96D4140u, 0, 2},
+    {"Vom Feuer VF5", "Pistolet-mitrailleur", "Submachine Gun", 0x9B877501u, 1, 2},
+    {"Girardi AZ1200", "Fusil \xC3\xA0 pompe", "Shotgun", 0x2E40179Cu, 1, 3},
+    {"Duke 556", "Fusil d'assaut", "Assault Rifle", 0x298D4E30u, 1, 4},
+    {"Kozlov KZ-59", "Fusil d'assaut", "Assault Rifle", 0x5DD5E66Du, 1, 4},
+    {"Hillinger M306", "Fusil de pr\xC3\xA9" "cision", "Sniper Rifle", 0xACBF3E81u, 2, 5},
+    {"Fairview FF-50", "Fusil de pr\xC3\xA9" "cision", "Sniper Rifle", 0xF6F083A9u, 2, 5},
+    {"AdB M350", "Mitrailleuse", "Machine Gun", 0xD1882243u, 2, 6},
+    {"Hauners H-AT", "Lance-roquettes", "Rocket Launcher", 0x1FEF3CBDu, 3, 7},
 };
 const char* const kBoxModel[] = {"pistolet", "revolver", "pm", "pompe", "assaut", "precision", "mitrailleuse", "roquettes"};
 constexpr int kBoxModels = 8;
 constexpr float kTierWeight[] = {10.f, 6.f, 2.6f, 1.f};
 const char* const kTierName[] = {"ORDINAIRE", "RARE", "MAUDITE", "D\xC3\x89MONIAQUE"};
+const char* const kTierNameEn[] = {"COMMON", "RARE", "CURSED", "DEMONIC"};
 constexpr float kTierLight[4][3] = {{0.86f, 0.9f, 0.95f}, {0.5f, 0.86f, 1.f}, {0.74f, 0.5f, 1.f}, {1.f, 0.26f, 0.16f}};
 constexpr uint32_t kTierText[] = {0xC9C4B8FFu, 0x7FC4DDFFu, 0xA98AD8FFu, 0xD2463AFFu};
 constexpr int kBoxPrice = 1500;
@@ -2220,12 +2258,12 @@ void openBox() {
     if (!playing() || g_boxActive) return;
     if (boxRoundsLeft() > 0) {
         play(S_DENY);
-        notify(fmt("Bo\xC3\xAEte myst\xC3\xA8re : de nouveau disponible \xC3\xA0 la manche %d.", g_boxNextRound));
+        notify(fmt(T("Bo\xC3\xAEte myst\xC3\xA8re : de nouveau disponible \xC3\xA0 la manche %d.", "Mystery box: available again at round %d."), g_boxNextRound));
         return;
     }
     if (g_money < kBoxPrice) {
         play(S_DENY);
-        notify(fmt("Bo\xC3\xAEte myst\xC3\xA8re : il te manque %s.", money(kBoxPrice - g_money).c_str()));
+        notify(fmt(T("Bo\xC3\xAEte myst\xC3\xA8re : il te manque %s.", "Mystery box: you are %s short."), money(kBoxPrice - g_money).c_str()));
         return;
     }
     g_money -= kBoxPrice;
@@ -2261,55 +2299,57 @@ std::vector<Row> rows() {
     if (g_page == 0) {
         switch (g_phase) {
         case Phase::Off:
-            r.push_back({"Lancer le mode zombie", ">", true, [] { g_page = 2; g_sel = 0; }});
+            r.push_back({T("Lancer le mode zombie", "Start zombie mode"), ">", true, [] { g_page = 2; g_sel = 0; }});
             break;
-        case Phase::Preparing: r.push_back({"Préparation…", "", false, nullptr}); break;
-        case Phase::Stopping: r.push_back({"Arrêt en cours…", "", false, nullptr}); break;
+        case Phase::Preparing: r.push_back({T("Préparation…", "Preparing…"), "", false, nullptr}); break;
+        case Phase::Stopping: r.push_back({T("Arrêt en cours…", "Stopping…"), "", false, nullptr}); break;
         default: break;
         }
-        r.push_back({"Boutique", ">", true, [] { g_page = 1; g_sel = 0; }});
-        if (playing()) r.push_back({"Mes bonus", bonusCount() ? fmt("%d  >", bonusCount()) : ">", true, [] { g_page = 5; g_sel = 0; }});
+        r.push_back({T("Boutique", "Shop"), ">", true, [] { g_page = 1; g_sel = 0; }});
+        if (playing()) r.push_back({T("Mes bonus", "My power-ups"), bonusCount() ? fmt("%d  >", bonusCount()) : ">", true, [] { g_page = 5; g_sel = 0; }});
         if (playing() || g_phase == Phase::GameOver)
-            r.push_back({"Arrêter le mode zombie", "", true, [] { stopMode("menu"); g_menuOpen = false; }});
+            r.push_back({T("Arrêter le mode zombie", "Stop zombie mode"), "", true, [] { stopMode("menu"); g_menuOpen = false; }});
         if (playing()) {
             const int left = boxRoundsLeft();
-            Row b{"Bo\xC3\xAEte myst\xC3\xA8re", left > 0 ? fmt("manche %d", g_boxNextRound) : money(kBoxPrice),
+            Row b{T("Bo\xC3\xAEte myst\xC3\xA8re", "Mystery box"), left > 0 ? fmt(T("manche %d", "round %d"), g_boxNextRound) : money(kBoxPrice),
                   left == 0 && g_money >= kBoxPrice, [] { openBox(); }};
             r.insert(r.begin() + (r.empty() ? 0 : 1), b);
         }
-        r.push_back({"Copier ma position", "", true, [] { copyPosition(); }});
-        r.push_back({"Fermer", "", true, [] { g_menuOpen = false; }});
+        r.push_back({T("Langue", "Language"), g_en ? "English" : "Fran\xC3\xA7" "ais", true, [] { g_en = !g_en; saveLanguage(); },
+                     [](int) { g_en = !g_en; saveLanguage(); }});
+        r.push_back({T("Copier ma position", "Copy my position"), "", true, [] { copyPosition(); }});
+        r.push_back({T("Fermer", "Close"), "", true, [] { g_menuOpen = false; }});
     } else if (g_page == 5) {
         for (int b = 0; b < B_COUNT; ++b) {
             if (g_bonusInv[b] <= 0) continue;
-            const std::string dur = kBonus[b].ms > 0 ? fmt("%.0f s", kBonus[b].ms / 1000.0) : std::string("immÃ©" "diat");
-            r.push_back({fmt("%s  x%d", kBonus[b].name, g_bonusInv[b]), dur, playing(), [b] { useBonus(b); }});
+            const std::string dur = kBonus[b].ms > 0 ? fmt("%.0f s", kBonus[b].ms / 1000.0) : std::string(T("imm\xC3\xA9" "diat", "instant"));
+            r.push_back({fmt("%s  x%d", bonusName(b), g_bonusInv[b]), dur, playing(), [b] { useBonus(b); }});
         }
-        if (r.empty()) r.push_back({"Aucun bonus pour l'instant", "", false, nullptr});
-        r.push_back({"Retour", "<", true, [] { g_page = 0; g_sel = 0; }});
+        if (r.empty()) r.push_back({T("Aucun bonus pour l'instant", "No power-ups yet"), "", false, nullptr});
+        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
     } else if (g_page == 2) {
         for (size_t i = 0; i < g_zones.size(); ++i)
             r.push_back({g_zones[i].name, fmt("%.0f m", g_zones[i].radius), g_phase == Phase::Off, [i] {
                              startMode(int(i));
                              g_menuOpen = false;
                          }});
-        if (g_zones.empty()) r.push_back({"Aucune zone (zones.txt)", "", false, nullptr});
-        r.push_back({"Retour", "<", true, [] { g_page = 0; g_sel = 0; }});
+        if (g_zones.empty()) r.push_back({T("Aucune zone (zones.txt)", "No zones (zones.txt)"), "", false, nullptr});
+        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
     } else {
         for (ShopItem& it : g_shop) {
             Row row;
-            row.label = it.name;
+            row.label = itemName(it);
             const int price = priceOf(it);
-            if (it.kind == Kind::Weapon && it.hash && owns(it.hash)) row.label += " (munitions)";
+            if (it.kind == Kind::Weapon && it.hash && owns(it.hash)) row.label += T(" (munitions)", " (ammo)");
             if (it.kind == Kind::MaxHp && g_hpUpgrades >= 3) row.right = "max";
-            else if (it.kind == Kind::Speed && g_fast) row.right = "acquis";
+            else if (it.kind == Kind::Speed && g_fast) row.right = T("acquis", "owned");
             else row.right = money(price);
             row.enabled = playing() && g_money >= price && !g_buying;
             ShopItem* p = &it;
             row.act = [p] { buy(*p); };
             r.push_back(row);
         }
-        r.push_back({"Retour", "<", true, [] { g_page = 0; g_sel = 0; }});
+        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
     }
     return r;
 }
@@ -2354,20 +2394,20 @@ void drawMenu() {
     float y = 0.22f;
     hgrad(x, y, w, 0.07f, 0x000000FF, 0.95f, 0.82f);
     drawRect(x, y, 0.004f, 0.07f, kRed);
-    txt("MODE ZOMBIE", x + 0.016f, y + 0.009f, 0.046f, kRed, 0, F_IMPACT);
+    txt(T("MODE ZOMBIE", "ZOMBIE MODE"), x + 0.016f, y + 0.009f, 0.046f, kRed, 0, F_IMPACT);
     if (running()) txt(money(g_money), x + w - 0.01f, y + 0.022f, 0.026f, kGold, 2, F_BOLD);
     y += 0.07f;
     drawRect(x, y, w, 0.0025f, kBlood);
     y += 0.0025f;
     drawRect(x, y, w, 0.03f, 0x050505E8);
     txt(g_page == 0   ? "MENU"
-        : g_page == 1 ? "BOUTIQUE"
-        : g_page == 2 ? "CHOIX DE LA ZONE"
-        : g_page == 3 ? "G\xC3\x89RER LES ZONES"
-        : g_page == 5 ? "MES BONUS"
+        : g_page == 1 ? T("BOUTIQUE", "SHOP")
+        : g_page == 2 ? T("CHOIX DE LA ZONE", "CHOOSE A ZONE")
+        : g_page == 3 ? T("G\xC3\x89RER LES ZONES", "MANAGE ZONES")
+        : g_page == 5 ? T("MES BONUS", "MY POWER-UPS")
                       : (g_edit >= 0 && g_edit < int(g_zones.size()) ? g_zones[size_t(g_edit)].name : std::string("ZONE")),
         x + 0.016f, y + 0.006f, 0.019f, kGrey, 0, F_BOLD, false);
-    if (g_page == 1) txt("PRIX", x + w - 0.012f, y + 0.006f, 0.019f, kGrey, 2, F_BOLD, false);
+    if (g_page == 1) txt(T("PRIX", "PRICE"), x + w - 0.012f, y + 0.006f, 0.019f, kGrey, 2, F_BOLD, false);
     y += 0.03f;
     for (int i = 0; i < int(r.size()); ++i) {
         const bool sel = i == g_sel;
@@ -2379,7 +2419,7 @@ void drawMenu() {
         const uint32_t col = !r[i].enabled ? 0x6E6A64FF : sel ? 0xFFFFFFFF : kBone;
         txt(r[i].label, x + 0.016f, y + 0.0065f, 0.021f, col, 0, F_TEXT, false);
         if (!r[i].right.empty()) {
-            const bool price = r[i].right[0] >= '0' && r[i].right[0] <= '9';
+            const bool price = (r[i].right[0] >= '0' && r[i].right[0] <= '9') || r[i].right[0] == '$';
             const uint32_t rc = r[i].adjust ? (sel ? kGold : kBone) : price ? (r[i].enabled ? kGold : 0xA83A3AFF) : kGrey;
             txt(r[i].right, x + w - 0.012f, y + 0.0065f, 0.021f, rc, 2, F_BOLD, false);
         }
@@ -2388,9 +2428,9 @@ void drawMenu() {
     drawRect(x, y, w, 0.028f, 0x050505E8);
     drawRect(x, y, w, 0.0015f, 0xFFFFFF18);
     const bool adj = g_sel >= 0 && g_sel < int(r.size()) && r[size_t(g_sel)].adjust;
-    txt(g_typing ? "Tape le nom      Entr\xC3\xA9" "e  valider      \xC3\x89" "chap  annuler"
-        : adj    ? "\xE2\x86\x90\xE2\x86\x92  r\xC3\xA9gler (maintenir = vite)      \xE2\x86\x91\xE2\x86\x93  choisir"
-                 : "\xE2\x86\x91\xE2\x86\x93  choisir      Entr\xC3\xA9" "e  valider      Retour  revenir",
+    txt(g_typing ? T("Tape le nom      Entr\xC3\xA9" "e  valider      \xC3\x89" "chap  annuler", "Type the name      Enter  confirm      Esc  cancel")
+        : adj    ? T("\xE2\x86\x90\xE2\x86\x92  r\xC3\xA9gler      \xE2\x86\x91\xE2\x86\x93  choisir", "\xE2\x86\x90\xE2\x86\x92  change      \xE2\x86\x91\xE2\x86\x93  select")
+                 : T("\xE2\x86\x91\xE2\x86\x93  choisir      Entr\xC3\xA9" "e  valider      Retour  revenir", "\xE2\x86\x91\xE2\x86\x93  select      Enter  confirm      Backspace  back"),
         x + w / 2, y + 0.007f, 0.0155f, kGrey, 1, F_TEXT, false);
 }
 
@@ -2424,19 +2464,19 @@ void drawHud() {
     if (g_round > 0) {
         uint32_t numCol = special ? kOrange : kBlood;
         if (g_roundFxAt && t - g_roundFxAt < 3000 && std::sin(float(t - g_roundFxAt) / 70.f) > 0.f) numCol = 0xF4EFE6FF;
-        txt("MANCHE", x + 0.003f, y, 0.02f, kGrey, 0, F_BOLD);
+        txt(T("MANCHE", "ROUND"), x + 0.003f, y, 0.02f, kGrey, 0, F_BOLD);
         txt(std::to_string(g_round), x, y + 0.012f, 0.105f, numCol, 0, F_IMPACT);
         const float y2 = y + 0.135f;
         if (g_phase == Phase::Wave) {
             const int left = g_toSpawn + aliveCount();
-            txt(fmt(special ? "%d B\xC3\x8A" "TE%s" : "%d ZOMBIE%s", left, left > 1 ? "S" : ""), x + 0.003f, y2, 0.024f, kBone, 0, F_BOLD);
+            txt(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : "%d ZOMBIE%s", left, left > 1 ? "S" : ""), x + 0.003f, y2, 0.024f, kBone, 0, F_BOLD);
             if (special) txt(specialName(tierOf(g_round)), x + 0.003f, y2 + 0.028f, 0.02f, kOrange, 0, F_BOLD);
         } else if (g_phase == Phase::Intermission) {
             const int s = int((g_phaseUntil > t ? g_phaseUntil - t : 0) / 1000) + 1;
-            txt(fmt("PROCHAINE MANCHE  %d", s), x + 0.003f, y2, 0.022f, kBone, 0, F_BOLD);
+            txt(fmt(T("PROCHAINE MANCHE  %d", "NEXT ROUND  %d"), s), x + 0.003f, y2, 0.022f, kBone, 0, F_BOLD);
         }
     } else if (g_phase == Phase::Preparing || g_phase == Phase::Intermission) {
-        txt("PR\xC3\x89PARATION", x + 0.003f, y, 0.024f, kGrey, 0, F_BOLD);
+        txt(T("PR\xC3\x89PARATION", "GET READY"), x + 0.003f, y, 0.024f, kGrey, 0, F_BOLD);
     }
 
     // Argent : en bas a droite, avec les gains qui montent
@@ -2446,7 +2486,7 @@ void drawHud() {
     const float mx = 0.975f, my = 0.865f;
     hgrad(mx - 0.2f, my - 0.006f, 0.205f, 0.064f, 0x000000FF, 0.f, 0.62f);
     drawRect(mx + 0.002f, my - 0.006f, 0.003f, 0.064f, kRed);
-    txt("ARGENT", mx - 0.004f, my, 0.017f, kGrey, 2, F_BOLD);
+    txt(T("ARGENT", "CASH"), mx - 0.004f, my, 0.017f, kGrey, 2, F_BOLD);
     txt(money(int(shown + 0.5f)), mx - 0.004f, my + 0.013f, 0.04f, kBone, 2, F_BOLD);
     for (const Popup& p : g_popups) {
         const uint64_t age = t - p.at;
@@ -2461,9 +2501,9 @@ void drawHud() {
         const float pop = 1.f + 0.25f * std::max(0.f, 1.f - float(t - g_bonusFxAt) / 220.f);
         hgrad(0.33f, 0.6f, 0.17f, 0.085f, 0x000000FF, 0.f, 0.7f * a);
         hgrad(0.5f, 0.6f, 0.17f, 0.085f, 0x000000FF, 0.7f * a, 0.f);
-        txt("BONUS", 0.5f, 0.606f, 0.02f, withAlpha(kGrey, a), 1, F_BOLD);
-        txt(kBonus[g_bonusFx].name, 0.5f, 0.626f, 0.038f * pop, withAlpha(kToxic, a), 1, F_IMPACT);
-        txt(fmt("F4  \xE2\x80\xBA  Mes bonus  (%d)", g_bonusInv[g_bonusFx]), 0.5f, 0.668f, 0.016f, withAlpha(kBone, 0.8f * a), 1, F_TEXT);
+        txt(T("BONUS", "POWER-UP"), 0.5f, 0.606f, 0.02f, withAlpha(kGrey, a), 1, F_BOLD);
+        txt(bonusName(g_bonusFx), 0.5f, 0.626f, 0.038f * pop, withAlpha(kToxic, a), 1, F_IMPACT);
+        txt(fmt(T("F4  \xE2\x80\xBA  Mes bonus  (%d)", "F4  \xE2\x80\xBA  My power-ups  (%d)"), g_bonusInv[g_bonusFx]), 0.5f, 0.668f, 0.016f, withAlpha(kBone, 0.8f * a), 1, F_TEXT);
     }
     // Bonus en cours : a gauche, temps restant
     {
@@ -2476,7 +2516,7 @@ void drawHud() {
             const uint32_t col = blink ? withAlpha(kToxic, 0.35f) : kToxic;
             hgrad(x, by, 0.19f, 0.05f, 0x000000FF, 0.7f, 0.f);
             drawRect(x, by, 0.003f, 0.05f, col);
-            txt(kBonus[b].name, x + 0.01f, by + 0.005f, 0.02f, col, 0, F_BOLD);
+            txt(bonusName(b), x + 0.01f, by + 0.005f, 0.02f, col, 0, F_BOLD);
             txt(fmt("%d s", s), x + 0.17f, by + 0.004f, 0.022f, kBone, 2, F_BOLD);
             drawRect(x + 0.01f, by + 0.036f, 0.16f, 0.004f, 0xFFFFFF22u);
             drawRect(x + 0.01f, by + 0.036f, 0.16f * k, 0.004f, col);
@@ -2487,11 +2527,11 @@ void drawHud() {
 
     // Annonces au centre
     if (const float a = fade(g_roundFxAt, 350, 2300, 900); a > 0.f) {
-        txt(special ? specialName(tierOf(g_round)) : "MANCHE", 0.5f, 0.24f, 0.036f, withAlpha(special ? kOrange : kBone, a), 1, F_BOLD);
+        txt(special ? specialName(tierOf(g_round)) : T("MANCHE", "ROUND"), 0.5f, 0.24f, 0.036f, withAlpha(special ? kOrange : kBone, a), 1, F_BOLD);
         txt(std::to_string(g_round), 0.5f, 0.275f, 0.17f, withAlpha(special ? kOrange : kBlood, a), 1, F_IMPACT);
     } else if (const float b = fade(g_endFxAt, 300, 1900, 800); b > 0.f) {
-        txt(fmt("MANCHE %d TERMIN\xC3\x89" "E", g_round), 0.5f, 0.27f, 0.05f, withAlpha(kBone, b), 1, F_IMPACT);
-        txt("PRIME  +" + money(g_endBonus), 0.5f, 0.345f, 0.028f, withAlpha(0x7CE07CFF, b), 1, F_BOLD);
+        txt(fmt(T("MANCHE %d TERMIN\xC3\x89" "E", "ROUND %d COMPLETE"), g_round), 0.5f, 0.27f, 0.05f, withAlpha(kBone, b), 1, F_IMPACT);
+        txt(T("PRIME  +", "REWARD  +") + money(g_endBonus), 0.5f, 0.345f, 0.028f, withAlpha(0x7CE07CFF, b), 1, F_BOLD);
     } else if (t < g_bannerUntil) {
         const float c = std::min(1.f, float(g_bannerUntil - t) / 600.f);
         txt(g_banner, 0.5f, 0.26f, 0.13f, withAlpha(kBlood, c), 1, F_IMPACT);
@@ -2508,10 +2548,10 @@ void drawHud() {
     if (g_phase == Phase::GameOver && g_overAt) {
         const float a = std::min(1.f, float(t - g_overAt) / 1200.f);
         drawRect(0, 0, 1, 1, withAlpha(0x000000C8, a));
-        txt("PARTIE TERMIN\xC3\x89" "E", 0.5f, 0.29f, 0.1f, withAlpha(kRed, a), 1, F_IMPACT);
+        txt(T("PARTIE TERMIN\xC3\x89" "E", "GAME OVER"), 0.5f, 0.29f, 0.1f, withAlpha(kRed, a), 1, F_IMPACT);
         if (!g_overWhy.empty()) txt(g_overWhy, 0.5f, 0.385f, 0.03f, withAlpha(kOrange, a), 1, F_BOLD);
-        txt(fmt("Tu as tenu jusqu'\xC3\xA0 la manche %d", g_round), 0.5f, 0.42f, 0.034f, withAlpha(kBone, a), 1, F_TEXT);
-        txt(fmt("%d \xC3\xA9limin\xC3\xA9s    \xC2\xB7    %s", g_kills, money(g_money).c_str()), 0.5f, 0.47f, 0.026f, withAlpha(kGrey, a), 1, F_TEXT);
+        txt(fmt(T("Tu as tenu jusqu'\xC3\xA0 la manche %d", "You held out until round %d"), g_round), 0.5f, 0.42f, 0.034f, withAlpha(kBone, a), 1, F_TEXT);
+        txt(fmt(T("%d \xC3\xA9limin\xC3\xA9s    \xC2\xB7    %s", "%d killed    \xC2\xB7    %s"), g_kills, money(g_money).c_str()), 0.5f, 0.47f, 0.026f, withAlpha(kGrey, a), 1, F_TEXT);
     }
 
     // Hors de la zone : compte a rebours
@@ -2520,15 +2560,15 @@ void drawHud() {
         const int left = int((kOutMs - gone + 999) / 1000);
         drawVignette(0.8f + 0.2f * std::sin(float(t % 100000) / 120.f));
         hgrad(0.5f, 0.235f, 0.26f, 0.2f, 0x000000FF, 0.6f, 0.f);
-        txt("RETOURNE DANS LA ZONE", 0.5f, 0.24f, 0.042f, kRed, 1, F_IMPACT);
+        txt(T("RETOURNE DANS LA ZONE", "GET BACK IN THE ZONE"), 0.5f, 0.24f, 0.042f, kRed, 1, F_IMPACT);
         txt(fmt("%d", left), 0.5f, 0.29f, 0.1f, left <= 5 ? kRed : kBone, 1, F_IMPACT);
-        txt("sinon la partie est perdue", 0.5f, 0.405f, 0.022f, kGrey, 1, F_TEXT);
+        txt(T("sinon la partie est perdue", "or the game is lost"), 0.5f, 0.405f, 0.022f, kGrey, 1, F_TEXT);
     }
 
     // Teleportation : ecran noir le temps que le decor charge
     if (g_loading) {
         drawRect(0, 0, 1, 1, 0x000000FF);
-        txt(g_phase == Phase::Stopping ? "RETOUR" : "CHARGEMENT DE LA ZONE", 0.5f, 0.44f, 0.05f, kRed, 1, F_IMPACT);
+        txt(g_phase == Phase::Stopping ? T("RETOUR", "RETURNING") : T("CHARGEMENT DE LA ZONE", "LOADING ZONE"), 0.5f, 0.44f, 0.05f, kRed, 1, F_IMPACT);
         if (g_zone >= 0 && g_phase != Phase::Stopping) txt(g_zones[size_t(g_zone)].name, 0.5f, 0.51f, 0.028f, kBone, 1, F_TEXT);
     }
 }
@@ -2763,7 +2803,7 @@ void giveBoxWeapon() {
             logf("boite mystere : %s donnee", w.name);
         } else {
             logf("boite mystere : %s n'a pas pu etre donnee", w.name);
-            notify(fmt("%s n'a pas pu \xC3\xAAtre donn\xC3\xA9" "e (voir ZombieMode.log).", w.name));
+            notify(fmt(T("%s n'a pas pu \xC3\xAAtre donn\xC3\xA9" "e (voir ZombieMode.log).", "%s could not be given (see ZombieMode.log)."), w.name));
         }
     });
 }
@@ -2876,13 +2916,13 @@ void drawBoxTitle(float r, float c, int tier, float lb) {
     if (a <= 0) return;
     const BoxWeapon& w = kBox[g_boxPick];
     const float x = 0.075f, dy = (1.f - easeOut(a)) * 8.f / 720.f;
-    txt(spacedUpper(kTierName[tier]), x, 0.364f + dy, 0.018f, withAlpha(kTierText[tier], a), 0, F_TEXT);
+    txt(spacedUpper(T(kTierName[tier], kTierNameEn[tier])), x, 0.364f + dy, 0.018f, withAlpha(kTierText[tier], a), 0, F_TEXT);
     drawRect(x, 0.392f + dy, 46.f / 1280.f, 1.f / 720.f, withAlpha(0xC9C4B8FFu, 0.35f * a));
     txt(w.name, x - 2.f / 1280.f, 0.407f + dy, 0.064f, withAlpha(0xE4DDCCFFu, a), 0, F_SERIF);
-    txt(spacedUpper(w.kind), x, 0.484f + dy, 0.0195f, withAlpha(0x8A8478FFu, a), 0, F_LIGHT);
+    txt(spacedUpper(T(w.kind, w.kindEn)), x, 0.484f + dy, 0.0195f, withAlpha(0x8A8478FFu, a), 0, F_LIGHT);
     const float h = bclamp((r - 1500.f) / 600.f, 0, 1) * a;
     if (h > 0)
-        txt(spacedUpper("Entr\xC3\xA9" "e") + "      prendre l\xE2\x80\x99" "arme", 0.5f, 1.f - lb / 2.f - 0.0105f, 0.018f,
+        txt(g_en ? spacedUpper("Enter") + "      take the weapon" : spacedUpper("Entr\xC3\xA9" "e") + "      prendre l\xE2\x80\x99" "arme", 0.5f, 1.f - lb / 2.f - 0.0105f, 0.018f,
             withAlpha(0x77716AFFu, h), 1, F_TEXT, false);
 }
 
@@ -3028,7 +3068,7 @@ void mainFiber() {
                     lastTick = left;
                     if (t - g_outSince >= kOutMs) {
                         logf("hors zone depuis 20 s : partie perdue");
-                        g_overWhy = "TU AS QUITT\xC3\x89 LA ZONE";
+                        g_overWhy = T("TU AS QUITT\xC3\x89 LA ZONE", "YOU LEFT THE ZONE");
                         g_outSince = 0;
                         gameOver("zone");
                     }
