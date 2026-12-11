@@ -65,8 +65,7 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.0.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest)
-   (optional: check it against `SHA256SUMS.txt` with `Get-FileHash -Algorithm SHA256 .\LeonidaUndead-v1.0.0.zip`).
+1. Download **`LeonidaUndead-v1.1.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist). Replace `ViceHook.dll` if asked: this build adds what the mystery box needs.
@@ -118,10 +117,7 @@ menu copies your current `x, y, z, heading` to the clipboard.
 
 ### Sounds
 
-The release includes the interface, round, shop and mystery box sounds, all made for this project
-(`tools/make_sounds.py`, `tools/make_box_sounds_horror.py`, `tools/make_bonus_sounds.py`).
-**Zombie voices and the four power-up activation sounds are not included.** Add your own WAV files (PCM 16-bit) to
-`mods\ZombieMode\sons\`:
+All sounds are in `mods\ZombieMode\sons\`. To replace one, put a WAV file (PCM 16-bit) with the same name there:
 
 | File | Plays when |
 |---|---|
@@ -187,11 +183,7 @@ Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.0.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
-   Facultatif : compare son empreinte avec `SHA256SUMS.txt` :
-   ```powershell
-   Get-FileHash -Algorithm SHA256 .\LeonidaUndead-v1.0.0.zip
-   ```
+1. Télécharge **`LeonidaUndead-v1.1.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas). Si Windows demande de remplacer `ViceHook.dll`, accepte : cette version ajoute ce
@@ -249,9 +241,7 @@ pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
 ### Sons
 
-La release contient les sons de l'interface, des manches, de la boutique et de la boîte mystère, tous faits pour ce
-projet. **Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.** Ajoute tes propres
-fichiers WAV (PCM 16 bits) dans `mods\ZombieMode\sons\` :
+Tous les sons sont dans `mods\ZombieMode\sons\`. Pour en remplacer un, mets-y un fichier WAV (PCM 16 bits) du même nom :
 
 | Fichier | Joué quand |
 |---|---|
