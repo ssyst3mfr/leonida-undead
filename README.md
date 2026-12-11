@@ -13,8 +13,14 @@
   <b><a href="#english">English</a></b> &nbsp;·&nbsp; <b><a href="#français">Français</a></b> &nbsp;·&nbsp; <a href="#credits--crédits">Credits / Crédits</a>
 </p>
 
+## ▶ Gameplay preview · Aperçu en jeu
+
 <p align="center">
-  <img src="docs/images/box-opening.gif" alt="The mystery box opening" width="760">
+  <a href="docs/preview.mp4"><img src="docs/images/preview.gif" alt="Gameplay preview: mystery box and combat" width="760"></a>
+  <br>
+  <a href="docs/preview.mp4"><b>▶ Watch the full 2-minute preview</b></a> &nbsp;·&nbsp; <a href="docs/preview.mp4"><b>▶ Voir l'aperçu complet (2 min)</b></a>
+  <br>
+  <sub>Recorded on an earlier test build (French interface, extra test menu). · Enregistré sur une version de test antérieure (interface en français, menu de test).</sub>
 </p>
 
 ---
@@ -38,6 +44,10 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 | **Power-ups** | Each kill has a small chance (4 %, configurable) to drop one: **Mort instantanée** (one bullet kills, 30 s), **Points doublés** (2× money per kill, 60 s), **Munitions max** (all weapons full), **Nuke** (every zombie bursts into flames). Keep them and use them when you want from *Mes bonus*. |
 | **Atmosphere** | Forced night, no wanted level, NPCs and traffic cleared around you, 3D positional zombie voices (XAudio2 / X3DAudio), cinematic interface. |
 | **Pause** | Opening the menu or the box freezes the zombies and the power-up timers. |
+
+<p align="center">
+  <img src="docs/images/box-opening.gif" alt="The mystery box opening" width="760">
+</p>
 
 <p align="center">
   <img src="docs/images/box-sequence.png" alt="Mystery box: rattling, opening, cycling, reveal" width="100%">
