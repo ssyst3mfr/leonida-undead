@@ -324,6 +324,43 @@ def menu():
     save(grain(im.convert('RGB'), 4, 11), 'menu.png', optimize=True)
 
 
+
+def cover():
+    """Couverture 16:9 (1280x720) pour les sites de mods, textes en anglais."""
+    W, H = 1280, 720
+    im = scene(100, TIER_LIGHT[3], 1.35, 'roquettes', 1.0, 0.0, loop=3.0).resize((W, H), Image.LANCZOS)
+    g = np.linspace(0.92, 0.0, 720) ** 1.3
+    ov = np.zeros((H, W, 4), np.uint8)
+    ov[:, :720, 3] = (g * 255).astype(np.uint8)
+    im = Image.alpha_composite(im.convert('RGBA'), Image.fromarray(ov, 'RGBA')).convert('RGB')
+    im = grain(im, 6, 3)
+    d = ImageDraw.Draw(im)
+    x, y0 = 70, 40
+    tracked(d, (x + 4, y0 + 168), 'ZOMBIE MODE  ·  GTA VI', font('SemiBold SemiCondensed', 22), '#9a968c', 0.22)
+    d.text((x, y0 + 200), 'LEONIDA', font=font('Light', 92), fill='#e9e2d0')
+    d.text((x - 2, y0 + 290), 'UNDEAD', font=font('impact', 150), fill='#b0141c')
+    d.rectangle([x + 4, y0 + 470, x + 64, y0 + 472], fill='#d9222a')
+    d.text((x + 4, y0 + 490), 'Rounds, shop, mystery box, power-ups', font=font('Light', 28), fill='#c9c4b8')
+    save(im, 'cover.png', optimize=True)
+
+
+def icon():
+    """Icone carree 256x256 : le coffre eclaire en rouge, avec un « U » sang."""
+    im = scene(100, TIER_LIGHT[3], 1.35, 'roquettes', 1.0, 0.0, loop=3.0).resize((1280, 720), Image.LANCZOS)
+    im = im.crop((340, 80, 980, 720))
+    im = grain(im.resize((256, 256), Image.LANCZOS), 4, 5)
+    ov = Image.new('RGBA', (256, 256), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    od.rectangle([0, 176, 256, 256], fill=(0, 0, 0, 150))
+    im = Image.alpha_composite(im.convert('RGBA'), ov)
+    d = ImageDraw.Draw(im)
+    f = font('impact', 60)
+    t = 'UNDEAD'
+    w = d.textlength(t, font=f)
+    d.text(((256 - w) / 2, 180), t, font=f, fill='#d9222a')
+    save(im.convert('RGB'), 'icon.png', optimize=True)
+
+
 if __name__ == '__main__':
     banner()
     sequence()
