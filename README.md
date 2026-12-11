@@ -16,9 +16,7 @@
 ## ▶ Gameplay preview · Aperçu en jeu
 
 <p align="center">
-  <a href="docs/preview.mp4"><img src="docs/images/preview.gif" alt="Gameplay preview: mystery box and combat" width="760"></a>
-  <br>
-  <a href="docs/preview.mp4"><b>▶ Watch the full 2-minute preview</b></a> &nbsp;·&nbsp; <a href="docs/preview.mp4"><b>▶ Voir l'aperçu complet (2 min)</b></a>
+  <img src="docs/images/preview.gif" alt="Gameplay highlights: zone, rounds, combat, mystery box, power-ups" width="760">
   <br>
   <sub>Recorded on an earlier test build (French interface, extra test menu). · Enregistré sur une version de test antérieure (interface en français, menu de test).</sub>
 </p>
