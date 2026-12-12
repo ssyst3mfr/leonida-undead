@@ -61,6 +61,18 @@ def check_boite(boite):
     return None
 
 
+def stage_box(boite, staged_box):
+    err = check_boite(boite)
+    if err:
+        sys.exit(err)
+    # blocs/ : copie des images en blocs faite chez le joueur par outils\vrais-modeles
+    shutil.copytree(boite, staged_box, ignore=shutil.ignore_patterns('blocs', '*.tmp'))
+    # Le rendu automatique peut avoir remplace une image pendant la copie.
+    err = check_boite(staged_box)
+    if err:
+        sys.exit(err)
+
+
 def main():
     mods, ver = sys.argv[1], sys.argv[2]
     name = 'LeonidaUndead-v' + ver
@@ -75,11 +87,7 @@ def main():
     shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
-    err = check_boite(boite)
-    if err:
-        sys.exit(err)
-    # blocs/ : copie des images en blocs faite chez le joueur par outils\vrais-modeles
-    shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'), ignore=shutil.ignore_patterns('blocs'))
+    stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))
     # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
     os.makedirs(os.path.join(dst, 'ZombieMode', 'outils'))
     for f in PLAYER_TOOLS:

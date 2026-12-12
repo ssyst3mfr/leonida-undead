@@ -103,12 +103,15 @@ function install(out, boite, names) {
     const files = [`arme_${n}.png`, `arme_${n}_lum.png`];
     if (!files.every(f => tagged(path.join(out, f)))) continue;
     fs.mkdirSync(path.join(boite, 'blocs'), { recursive: true });
-    for (const f of files) {
-      const dst = path.join(boite, f), bak = path.join(boite, 'blocs', f);
-      if (fs.existsSync(dst) && !tagged(dst) && !fs.existsSync(bak)) fs.copyFileSync(dst, bak);
-      fs.copyFileSync(path.join(out, f), dst);
-    }
-    done.push(n);
+    try {
+      for (const f of files) {
+        const dst = path.join(boite, f), bak = path.join(boite, 'blocs', f);
+        if (fs.existsSync(dst) && !tagged(dst) && !fs.existsSync(bak)) fs.copyFileSync(dst, bak);
+        fs.copyFileSync(path.join(out, f), dst + '.tmp');
+        fs.renameSync(dst + '.tmp', dst);  // le jeu tourne : il ne lit jamais une image a moitie ecrite
+      }
+      done.push(n);
+    } catch (e) { console.log(`${n} : copie impossible (${e.message})`); }
   }
   return done;
 }

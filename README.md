@@ -120,8 +120,8 @@ it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept.
 
 The release ships weapons built from simple blocks: it cannot contain anything from the game. **You have nothing to
 do**: the first time you start the game with the mod, it renders the real weapon models in the background from your
-own game (no window, low priority, 2 CPU cores, a few minutes). When it is done, the mod loads them into the box
-without restarting the game and tells you with a notification.
+own game (no window, low priority, 2 CPU cores, a few minutes). When it is done, a notification tells you and the next
+box opening shows the real weapons, in the same game, without restarting.
 The progress is in `mods\ZombieMode\outils\vrais-modeles.log`. After 3 failures it stops trying (delete
 `vrais-modeles.etat` next to it to try again); `real_models=0` in `ZombieMode.ini` turns it off.
 
@@ -328,8 +328,8 @@ pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
 La release livre des armes faites de blocs simples : elle ne peut rien contenir du jeu. **Tu n'as rien à faire** : au
 premier lancement du jeu avec le mod, il rend les vrais modèles des armes en arrière-plan à partir de ton propre jeu
-(sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes). Une fois fini, le mod les charge dans la boîte sans
-relancer le jeu et te prévient par une notification.
+(sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes). Une fois fini, une notification te prévient et la
+prochaine ouverture de la boîte montre les vraies armes, dans la même partie, sans relancer le jeu.
 L'avancement est dans `mods\ZombieMode\outils\vrais-modeles.log`. Après 3 échecs, il n'essaie plus (supprime
 `vrais-modeles.etat` à côté pour réessayer) ; `real_models=0` dans `ZombieMode.ini` le désactive.
 
@@ -440,7 +440,7 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 
 **Contributors / Contributeurs**
 
-- [Cosatal](https://github.com/Cosatal) — mystery box weapons: one image per box weapon, 12 instead of 8, so the shown weapon matches the weapon you get ([#1](https://github.com/ssyst3mfr/leonida-undead/pull/1)); the images of the 4 new weapons and the release checks ([#2](https://github.com/ssyst3mfr/leonida-undead/pull/2)); the real weapon models rendered on your PC from your own game, `outils\vrais-modeles.bat` ([#3](https://github.com/ssyst3mfr/leonida-undead/pull/3)). / armes de la boîte mystère : une image par arme, 12 au lieu de 8, l'arme affichée correspond à l'arme reçue (#1) ; les images des 4 nouvelles armes et les contrôles de release (#2) ; les vrais modèles des armes rendus sur ton PC depuis ton propre jeu (#3).
+- [Cosatal](https://github.com/Cosatal) — mystery box weapons: one image per box weapon, 12 instead of 8, so the shown weapon matches the weapon you get ([#1](https://github.com/ssyst3mfr/leonida-undead/pull/1)); the images of the 4 new weapons and the release checks ([#2](https://github.com/ssyst3mfr/leonida-undead/pull/2)); the real weapon models rendered on your PC from your own game, `outils\vrais-modeles.bat` ([#3](https://github.com/ssyst3mfr/leonida-undead/pull/3)); the new images in the box during the same game, safe file replacement and the release copy check ([#4](https://github.com/ssyst3mfr/leonida-undead/pull/4)). / armes de la boîte mystère : une image par arme, 12 au lieu de 8, l'arme affichée correspond à l'arme reçue (#1) ; les images des 4 nouvelles armes et les contrôles de release (#2) ; les vrais modèles des armes rendus sur ton PC depuis ton propre jeu (#3) ; les nouvelles images dans la boîte pendant la même partie, le remplacement sûr des fichiers et la vérification de la copie de release (#4).
 
 **Techniques and references / Techniques et références**
 

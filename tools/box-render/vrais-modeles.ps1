@@ -1,6 +1,6 @@
 # Vrais modeles des armes dans la boite mystere, rendus sur ta machine a partir de TON jeu installe.
 # Livre dans mods\ZombieMode\outils\. Le mod le lance tout seul, en arriere-plan, au demarrage du jeu (-Auto) : rien a
-# faire, le mod recharge les vraies armes des que le rendu est fini. A la main (double-clic sur vrais-modeles.bat) ou :
+# faire, les vraies armes apparaissent a la prochaine ouverture de la boite. A la main (double-clic sur vrais-modeles.bat) ou :
 #   powershell -ExecutionPolicy Bypass -File vrais-modeles.ps1 [-Game "D:\dossier du jeu"]
 # Telecharge SixNG (extracteur GPL-3.0) et, si node n'est pas installe, un Node portable, versions et SHA-256 figes,
 # dans %LOCALAPPDATA%\LeonidaUndead\outils. Rien n'est installe dans Windows. Si quelque chose manque, les images en
@@ -82,7 +82,7 @@ try {
         $code = Invoke-Node $node ($base + @("--game", $pick.SelectedPath))
     }
     Set-Etat ($code -eq 0)
-    if ($Auto) { Say $(if ($code -eq 0) { "Termine : le mod recharge les vraies armes dans la boite." } else { "Echec (code $code) : les images en blocs sont gardees." }) }
+    if ($Auto) { Say $(if ($code -eq 0) { "Termine : les vraies armes seront dans la boite a la prochaine ouverture." } else { "Echec (code $code) : les images en blocs sont gardees." }) }
     exit $code
 } catch {
     Set-Etat $false
