@@ -120,7 +120,8 @@ it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept.
 
 The release ships weapons built from simple blocks: it cannot contain anything from the game. **You have nothing to
 do**: the first time you start the game with the mod, it renders the real weapon models in the background from your
-own game (no window, low priority, 2 CPU cores, a few minutes). They are in the box the next time you start the game.
+own game (no window, low priority, 2 CPU cores, a few minutes). When it is done, the mod loads them into the box
+without restarting the game and tells you with a notification.
 The progress is in `mods\ZombieMode\outils\vrais-modeles.log`. After 3 failures it stops trying (delete
 `vrais-modeles.etat` next to it to try again); `real_models=0` in `ZombieMode.ini` turns it off.
 
@@ -327,7 +328,8 @@ pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
 La release livre des armes faites de blocs simples : elle ne peut rien contenir du jeu. **Tu n'as rien à faire** : au
 premier lancement du jeu avec le mod, il rend les vrais modèles des armes en arrière-plan à partir de ton propre jeu
-(sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes). Ils sont dans la boîte au lancement suivant.
+(sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes). Une fois fini, le mod les charge dans la boîte sans
+relancer le jeu et te prévient par une notification.
 L'avancement est dans `mods\ZombieMode\outils\vrais-modeles.log`. Après 3 échecs, il n'essaie plus (supprime
 `vrais-modeles.etat` à côté pour réessayer) ; `real_models=0` dans `ZombieMode.ini` le désactive.
 

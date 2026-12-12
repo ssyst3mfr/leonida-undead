@@ -22,7 +22,7 @@ FICHIERS
 VRAIS MODELES DES ARMES (automatique)
   La release ne contient rien du jeu : les armes de la boite sont faites de blocs. Rien a faire :
   au premier lancement du jeu, le mod rend les vrais modeles depuis TON jeu, en arriere-plan (sans
-  fenetre, priorite basse, quelques minutes). Ils sont dans la boite au lancement suivant. Il
+  fenetre, priorite basse, quelques minutes), puis les met dans la boite sans relancer le jeu. Il
   telecharge SixNG (et Node.js s'il manque) dans %LOCALAPPDATA%\LeonidaUndead\outils.
   Journal : mods\ZombieMode\outils\vrais-modeles.log. Desactiver : real_models=0 dans ZombieMode.ini.
   A la main : jeu ferme, double-clic sur mods\ZombieMode\outils\vrais-modeles.bat.

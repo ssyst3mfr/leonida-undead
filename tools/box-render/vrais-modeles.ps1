@@ -1,6 +1,6 @@
 # Vrais modeles des armes dans la boite mystere, rendus sur ta machine a partir de TON jeu installe.
 # Livre dans mods\ZombieMode\outils\. Le mod le lance tout seul, en arriere-plan, au demarrage du jeu (-Auto) : rien a
-# faire, les vraies armes apparaissent au lancement suivant. A la main (double-clic sur vrais-modeles.bat) ou :
+# faire, le mod recharge les vraies armes des que le rendu est fini. A la main (double-clic sur vrais-modeles.bat) ou :
 #   powershell -ExecutionPolicy Bypass -File vrais-modeles.ps1 [-Game "D:\dossier du jeu"]
 # Telecharge SixNG (extracteur GPL-3.0) et, si node n'est pas installe, un Node portable, versions et SHA-256 figes,
 # dans %LOCALAPPDATA%\LeonidaUndead\outils. Rien n'est installe dans Windows. Si quelque chose manque, les images en
@@ -56,7 +56,7 @@ function Set-Etat($ok) {
 
 $mutex = New-Object System.Threading.Mutex($false, "LeonidaUndeadVraisModeles")
 try { $mine = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $mine = $true }  # rendu precedent coupe
-if (-not $mine) { exit 0 }   # deja en cours (jeu relance pendant le rendu)
+if (-not $mine) { exit 3 }   # deja en cours (jeu relance pendant le rendu) ; 3 : le mod ne recharge rien
 try {
     New-Item -ItemType Directory $tools -Force | Out-Null
     if ($Auto) { [IO.File]::WriteAllText($log, ""); Say "Vrais modeles : rendu automatique lance par le mod" }
@@ -82,7 +82,7 @@ try {
         $code = Invoke-Node $node ($base + @("--game", $pick.SelectedPath))
     }
     Set-Etat ($code -eq 0)
-    if ($Auto) { Say $(if ($code -eq 0) { "Termine : les vraies armes seront dans la boite au prochain lancement du jeu." } else { "Echec (code $code) : les images en blocs sont gardees." }) }
+    if ($Auto) { Say $(if ($code -eq 0) { "Termine : le mod recharge les vraies armes dans la boite." } else { "Echec (code $code) : les images en blocs sont gardees." }) }
     exit $code
 } catch {
     Set-Etat $false

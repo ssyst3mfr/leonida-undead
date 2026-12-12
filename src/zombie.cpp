@@ -3104,10 +3104,14 @@ void gameOver(const char*) {
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
 // Au demarrage, si ces images sont encore les blocs, il lance ZombieMode\outils\vrais-modeles.ps1 -Auto en
 // arriere-plan : sans fenetre, en priorite basse et sur 2 coeurs, il rend les 12 armes depuis le jeu installe du
-// joueur (SixNG + render.js --models). Les nouvelles images sont chargees au lancement suivant. Apres 3 echecs
-// (vrais-modeles.etat), il ne reessaie plus ; journal dans ZombieMode\outils\vrais-modeles.log.
+// joueur (SixNG + render.js --models). Quand il a fini, le mod recharge les 12 armes sans relancer le jeu (pas pendant
+// l'animation de la boite) et le signale. Apres 3 echecs (vrais-modeles.etat), il ne reessaie plus ; journal dans
+// ZombieMode\outils\vrais-modeles.log.
 // ---------------------------------------------------------------------------------------------------------------
 namespace realmodels {
+
+HANDLE g_proc = nullptr;  // le rendu en arriere-plan, tant qu'il tourne
+bool g_reload = false;    // rendu fini : recharger les armes de la boite des que possible
 
 std::string readAll(const std::wstring& f) {
     std::string data;
@@ -3161,9 +3165,33 @@ void start() {
         return;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan (vraies armes au prochain lancement, "
-         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels);
+    g_proc = pi.hProcess;
+    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan (journal : "
+         "ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels);
+}
+
+// A chaque tour de la fibre principale : fin du rendu, puis rechargement des 24 images d'armes. releaseTexture ne
+// garde que le chemin : l'image est relue sur le disque au prochain affichage. Pas pendant l'animation de la boite.
+void poll() {
+    if (g_proc && WaitForSingleObject(g_proc, 0) == WAIT_OBJECT_0) {
+        DWORD code = 1;
+        GetExitCodeProcess(g_proc, &code);
+        CloseHandle(g_proc);
+        g_proc = nullptr;
+        if (code != 0) {
+            logf("vrais modeles : rendu termine sans les vraies armes (code %lu, voir vrais-modeles.log)", code);
+            return;
+        }
+        g_reload = true;
+        logf("vrais modeles : rendu termine");
+        showNotification(g_en ? "Mystery box: the real weapon models are ready"
+                              : "Bo\xC3\xAEte myst\xC3\xA8re : les vrais mod\xC3\xA8les des armes sont pr\xC3\xAAts");
+    }
+    if (!g_reload || g_boxActive) return;
+    g_reload = false;
+    if (!g_btex.made || !g_btex.ok) return;  // pas encore chargees : la prochaine partie lira les nouvelles images
+    for (int k = 0; k < kBoxModels; ++k) releaseTexture(g_btex.wep[k]), releaseTexture(g_btex.lum[k]);
+    logf("vrais modeles : armes de la boite rechargees");
 }
 
 }  // namespace realmodels
@@ -3175,6 +3203,7 @@ void mainFiber() {
     bool sweepDue = false;
     while (true) {
         handleKeys();
+        realmodels::poll();
         const uint64_t t = now();
         if (running()) {
             const Ped p = me();
