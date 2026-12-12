@@ -15,7 +15,9 @@ _cache = {}
 
 def img(name):
     if name not in _cache:
-        _cache[name] = np.asarray(Image.open(os.path.join(BOX, name)).convert('RGBA'), dtype=np.float32) / 255.0
+        if b'leonida-undead:user-model' in open(os.path.join(BOX, name), 'rb').read():
+            raise SystemExit(name + ' : rendu avec un modele du jeu (render.js --models), interdit sur la page publique')
+        _cache[name] =np.asarray(Image.open(os.path.join(BOX, name)).convert('RGBA'), dtype=np.float32) / 255.0
     return _cache[name]
 
 

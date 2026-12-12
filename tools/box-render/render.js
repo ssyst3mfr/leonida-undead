@@ -6,6 +6,7 @@
 //                  par-dessus en mode additif avec la teinte et l'intensite voulues (scintillement, couleur de rarete).
 // Usage :
 //   node render.js <dossier> [--w 1280] [--h 720] [--test angle,temps]
+//   node render.js <dossier> --weapons [--only pistolet,pm] [--models <dossier des <nom>.obj>]
 const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const fs = require('fs'), path = require('path'), zlib = require('zlib'), os = require('os');
 
@@ -172,6 +173,191 @@ const WLIST = [
     U(box(x + 0.05, y - 0.055, z - 0.03, 0.03, 0.02, 0.008) - 0.002, MET);
   } },
 ];
+// Une image par arme de la boite, dans l'ordre de kBoxModel (src\zombie.cpp) : les 4 dernieres reprennent la
+// silhouette SDF de leur famille. sixng : le modele du jeu attendu dans <nom>.obj (verifie sur l'en-tete de l'OBJ).
+const like = n => WLIST.find(w => w.name === n);
+WLIST.push({ ...like('pistolet'), name: 'pistolet_es9' }, { ...like('pm'), name: 'akulus' },
+  { ...like('assaut'), name: 'assaut_kz59' }, { ...like('precision'), name: 'precision_m306' });
+const SIXNG = {
+  pistolet: 'w_pi_klose_01', revolver: 'w_rv_wortham_01', pm: 'w_smg_vomfeuer_01', pompe: 'w_sg_girardi_01',
+  assaut: 'w_ar_duke_01', precision: 'w_sr_fairview_01', mitrailleuse: 'w_mg_adb_01', roquettes: 'w_lr_hauners_01',
+  pistolet_es9: 'w_pi_girardi_01', akulus: 'w_pi_scorpio_01', assaut_kz59: 'w_ar_kozlov_01', precision_m306: 'w_tr_hillinger_01',
+};
+
+// ---------------------------------------------------------------- maillages (--models <dossier> : <nom>.obj par arme)
+// Les modeles viennent de la copie du jeu de l'utilisateur et restent chez lui : rien n'est livre avec le depot.
+// <nom>.json facultatif a cote : { "rot": [rx, ry, rz] (degres, apres l'alignement auto), "auto": false (pas
+// d'alignement), "len": 1.0 (longueur en m), "mat": { "<usemtl>": "metal"|"poly"|"wood"|"olive", "default": ... } }.
+const WLEN = { pistolet: 0.45, revolver: 0.5, pm: 0.7, pompe: 1.05, assaut: 1.1, precision: 1.2, mitrailleuse: 1.15, roquettes: 1.1,
+  pistolet_es9: 0.45, akulus: 0.45, assaut_kz59: 1.1, precision_m306: 1.2 };
+const MATNAME = { metal: MET, poly: POLY, wood: WOOD, olive: OLIVE };
+function parseObj(text) {
+  const P = [], N = [], tri = [], tn = [], tm = [], mats = [''], mid = new Map([['', 0]]);
+  let cur = 0;
+  const idx = (s, n) => { const i = parseInt(s, 10); return i < 0 ? n + i : i - 1; };
+  for (const line of text.split('\n')) {
+    const s = line.trim().split(/\s+/);
+    if (s[0] === 'v') P.push(+s[1], +s[2], +s[3]);
+    else if (s[0] === 'vn') N.push(+s[1], +s[2], +s[3]);
+    else if (s[0] === 'usemtl') { const k = s.slice(1).join(' '); if (!mid.has(k)) { mid.set(k, mats.length); mats.push(k); } cur = mid.get(k); }
+    else if (s[0] === 'f') {
+      const vs = [], ns = [];
+      for (let i = 1; i < s.length; i++) {
+        const p = s[i].split('/');
+        vs.push(idx(p[0], P.length / 3)); ns.push(p[2] ? idx(p[2], N.length / 3) : -1);
+      }
+      for (let i = 1; i + 1 < vs.length; i++) { tri.push(vs[0], vs[i], vs[i + 1]); tn.push(ns[0], ns[i], ns[i + 1]); tm.push(cur); }
+    }
+  }
+  const nv = P.length / 3, nn = N.length / 3;
+  if (!tri.length) throw new Error('no faces');
+  for (let i = 0; i < tri.length; i++) {
+    if (!(tri[i] >= 0 && tri[i] < nv)) throw new Error('bad vertex index in face ' + ((i / 3) | 0));
+    if (tn[i] >= nn) throw new Error('bad normal index in face ' + ((i / 3) | 0));
+  }
+  if (P.some(v => !Number.isFinite(v))) throw new Error('bad vertex coordinate');
+  return { P, N, tri, tn, tm, mats };
+}
+function rotXYZ(deg) {  // matrice 3x3 (lignes), Rz * Ry * Rx
+  const [a, b, c] = deg.map(d => d * Math.PI / 180), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);
+  return [cc * cb, cc * sb * sa - sc * ca, cc * sb * ca + sc * sa, sc * cb, sc * sb * sa + cc * ca, sc * sb * ca - cc * sa, -sb, cb * sa, cb * ca];
+}
+const mul3 = (A, B) => { const C = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C.push(A[i * 3] * B[j] + A[i * 3 + 1] * B[3 + j] + A[i * 3 + 2] * B[6 + j]); return C; };
+// Pose le maillage dans la scene : axe le plus long -> X (canon), le plus court -> Z (epaisseur), centre et
+// mis a l'echelle d'apres la boite englobante, puis place comme l'arme SDF (WC, WPSI).
+function frameMesh(o, cfg, len) {
+  const { P, tri } = o;
+  const bb = (M) => {
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (const v of tri) for (let k = 0; k < 3; k++) {
+      const x = M[k * 3] * P[v * 3] + M[k * 3 + 1] * P[v * 3 + 1] + M[k * 3 + 2] * P[v * 3 + 2];
+      if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x;
+    }
+    return [lo, hi];
+  };
+  let M = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  if (cfg.auto !== false) {
+    const [lo, hi] = bb(M), ext = [0, 1, 2].map(k => hi[k] - lo[k]);
+    const ord = [0, 1, 2].sort((a, b) => ext[b] - ext[a]);  // [plus long, moyen, plus court]
+    M = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    M[0 * 3 + ord[0]] = 1; M[1 * 3 + ord[1]] = 1; M[2 * 3 + ord[2]] = 1;
+    const det = M[0] * (M[4] * M[8] - M[5] * M[7]) - M[1] * (M[3] * M[8] - M[5] * M[6]) + M[2] * (M[3] * M[7] - M[4] * M[6]);
+    if (det < 0) for (let j = 0; j < 3; j++) M[6 + j] = -M[6 + j];  // pas de miroir
+  }
+  if (cfg.rot) M = mul3(rotXYZ(cfg.rot), M);
+  const [lo, hi] = bb(M), c = [0, 1, 2].map(k => (lo[k] + hi[k]) / 2);
+  let s = (cfg.len || len) / ((hi[0] - lo[0]) || 1);
+  const half = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+  s = Math.min(s, (WR - 0.03) / (half || 1));  // reste dans la sphere de l'arme (test rapide des rayons)
+  // local -> monde : inverse de la rotation de map() (autour de Y, WPSI)
+  const toW = (x, y, z, out, o0) => { out[o0] = x * wcos + z * wsin; out[o0 + 1] = y; out[o0 + 2] = -x * wsin + z * wcos; };
+  const nt = tri.length / 3, V = new Float64Array(nt * 9), NV = o.N.length ? new Float64Array(nt * 9) : null, tmp = [0, 0, 0];
+  for (let i = 0; i < tri.length; i++) {
+    const v = tri[i], px = P[v * 3], py = P[v * 3 + 1], pz = P[v * 3 + 2];
+    toW((M[0] * px + M[1] * py + M[2] * pz - c[0]) * s, (M[3] * px + M[4] * py + M[5] * pz - c[1]) * s, (M[6] * px + M[7] * py + M[8] * pz - c[2]) * s, V, i * 3);
+    V[i * 3] += WC[0]; V[i * 3 + 1] += WC[1]; V[i * 3 + 2] += WC[2];
+    if (NV) {
+      const n = o.tn[i];
+      if (n < 0) { NV[i * 3] = NaN; continue; }
+      const nx = o.N[n * 3], ny = o.N[n * 3 + 1], nz = o.N[n * 3 + 2];
+      toW(M[0] * nx + M[1] * ny + M[2] * nz, M[3] * nx + M[4] * ny + M[5] * nz, M[6] * nx + M[7] * ny + M[8] * nz, tmp, 0);
+      const l = Math.hypot(tmp[0], tmp[1], tmp[2]) || 1;
+      NV[i * 3] = tmp[0] / l; NV[i * 3 + 1] = tmp[1] / l; NV[i * 3 + 2] = tmp[2] / l;
+    }
+  }
+  // matiere par piece : nom exact ou expression reguliere de "mat", sinon polymere pour carcasse / poignees /
+  // crosse / garde-main / chargeur, metal pour le reste
+  const mm = cfg.mat || {}, def = MATNAME[mm.default], rx = Object.keys(mm).filter(k => k !== 'default').map(k => [new RegExp(k, 'i'), MATNAME[mm[k]]]);
+  const pick = n => { for (const [r, m] of rx) if (m && r.test(n)) return m; return def || (/(frame|grip|stock|handguard|cheekriser|_mag_)/i.test(n) ? POLY : MET); };
+  const TM = Int8Array.from(o.tm, k => pick(o.mats[k]));
+  return buildBvh(V, NV, TM);
+}
+function buildBvh(V, NV, TM) {
+  const nt = TM.length, order = new Int32Array(nt), cen = new Float64Array(nt * 3);
+  for (let i = 0; i < nt; i++) { order[i] = i; for (let k = 0; k < 3; k++) cen[i * 3 + k] = (V[i * 9 + k] + V[i * 9 + 3 + k] + V[i * 9 + 6 + k]) / 3; }
+  const B = [], L = [], C = [];  // boites (6 par noeud), enfant gauche ou 1er triangle, nombre de triangles (0 = interne)
+  const node = (a, b) => {
+    const id = L.length; L.push(0); C.push(0);
+    const lo = [1e30, 1e30, 1e30], hi = [-1e30, -1e30, -1e30];
+    for (let i = a; i < b; i++) for (let j = 0; j < 9; j++) { const x = V[order[i] * 9 + j], k = j % 3; if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x; }
+    B.push(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+    if (b - a <= 4) { L[id] = a; C[id] = b - a; return id; }
+    let ax = 0; for (let k = 1; k < 3; k++) if (hi[k] - lo[k] > hi[ax] - lo[ax]) ax = k;
+    const sub = Array.from(order.subarray(a, b)).sort((p, q) => cen[p * 3 + ax] - cen[q * 3 + ax]);
+    order.set(sub, a);
+    const m = (a + b) >> 1;
+    node(a, m); L[id] = node(m, b);  // l'enfant gauche suit toujours son parent
+    return id;
+  };
+  node(0, nt);
+  return { V, NV, TM, order, B: Float64Array.from(B), L: Int32Array.from(L), C: Int32Array.from(C) };
+}
+let MESH = null, HT = -1, HU = 0, HV = 0;
+const STK = new Int32Array(128);
+function meshHit(m, ox, oy, oz, dx, dy, dz, tmax, any) {  // BVH + Moller-Trumbore ; any : premiere intersection suffit
+  const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz, { V, B, L, C, order } = m;
+  let best = tmax, sp = 0; HT = -1; STK[sp++] = 0;
+  while (sp) {
+    const n = STK[--sp], b = n * 6;
+    let t0 = (B[b] - ox) * ix, t1 = (B[b + 3] - ox) * ix; if (t0 > t1) { const q = t0; t0 = t1; t1 = q; }
+    let u0 = (B[b + 1] - oy) * iy, u1 = (B[b + 4] - oy) * iy; if (u0 > u1) { const q = u0; u0 = u1; u1 = q; }
+    if (u0 > t0) t0 = u0; if (u1 < t1) t1 = u1;
+    u0 = (B[b + 2] - oz) * iz; u1 = (B[b + 5] - oz) * iz; if (u0 > u1) { const q = u0; u0 = u1; u1 = q; }
+    if (u0 > t0) t0 = u0; if (u1 < t1) t1 = u1;
+    if (t0 > t1 || t1 < 0 || t0 > best) continue;
+    if (C[n]) {
+      for (let j = L[n], e = L[n] + C[n]; j < e; j++) {
+        const t = order[j], o = t * 9;
+        const e1x = V[o + 3] - V[o], e1y = V[o + 4] - V[o + 1], e1z = V[o + 5] - V[o + 2];
+        const e2x = V[o + 6] - V[o], e2y = V[o + 7] - V[o + 1], e2z = V[o + 8] - V[o + 2];
+        const px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (det > -1e-12 && det < 1e-12) continue;
+        const id = 1 / det, sx = ox - V[o], sy = oy - V[o + 1], sz = oz - V[o + 2];
+        const u = (sx * px + sy * py + sz * pz) * id; if (u < 0 || u > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const v = (dx * qx + dy * qy + dz * qz) * id; if (v < 0 || u + v > 1) continue;
+        const tt = (e2x * qx + e2y * qy + e2z * qz) * id;
+        if (tt > 1e-6 && tt < best) { best = tt; HT = t; HU = u; HV = v; if (any) return tt; }
+      }
+    } else { STK[sp++] = L[n]; STK[sp++] = n + 1; }
+  }
+  return HT >= 0 ? best : -1;
+}
+function meshNormal(m, dx, dy, dz) {  // normale au dernier point touche, tournee vers le rayon
+  const o = HT * 9, V = m.V;
+  let nx, ny, nz;
+  if (m.NV && !Number.isNaN(m.NV[o]) && !Number.isNaN(m.NV[o + 3]) && !Number.isNaN(m.NV[o + 6])) {
+    const w = 1 - HU - HV, N = m.NV;
+    nx = N[o] * w + N[o + 3] * HU + N[o + 6] * HV; ny = N[o + 1] * w + N[o + 4] * HU + N[o + 7] * HV; nz = N[o + 2] * w + N[o + 5] * HU + N[o + 8] * HV;
+  } else {
+    const ax = V[o + 3] - V[o], ay = V[o + 4] - V[o + 1], az = V[o + 5] - V[o + 2], bx = V[o + 6] - V[o], by = V[o + 7] - V[o + 1], bz = V[o + 8] - V[o + 2];
+    nx = ay * bz - az * by; ny = az * bx - ax * bz; nz = ax * by - ay * bx;
+  }
+  const l = Math.hypot(nx, ny, nz) || 1, f = nx * dx + ny * dy + nz * dz > 0 ? -1 : 1;
+  NRM[0] = nx / l * f; NRM[1] = ny / l * f; NRM[2] = nz / l * f;
+}
+function meshAO(px, py, pz, nx, ny, nz) {  // occlusion du maillage sur lui-meme : 6 rayons courts dans l'hemisphere
+  let o = 0;
+  const tx = Math.abs(nx) < 0.9 ? 1 : 0, ty = tx ? 0 : 1;
+  let ux = ny * 0 - nz * ty, uy = nz * tx - nx * 0, uz = nx * ty - ny * tx; const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+  const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
+  for (let i = 0; i < 6; i++) {
+    const a = i * 1.0472, c = Math.cos(a) * 0.75, s = Math.sin(a) * 0.75, k = 0.66;
+    const dx = ux * c + vx * s + nx * k, dy = uy * c + vy * s + ny * k, dz = uz * c + vz * s + nz * k, l = Math.hypot(dx, dy, dz);
+    if (meshHit(MESH, px + nx * 0.001, py + ny * 0.001, pz + nz * 0.001, dx / l, dy / l, dz / l, 0.06, true) > 0) o++;
+  }
+  return 1 - 0.6 * o / 6;
+}
+const MESHES = new Map();
+function loadMesh(file, name) {
+  if (!MESHES.has(file)) {
+    const cf = file.replace(/\.obj$/i, '.json');
+    const cfg = fs.existsSync(cf) ? JSON.parse(fs.readFileSync(cf, 'utf8')) : {};
+    MESHES.set(file, frameMesh(parseObj(fs.readFileSync(file, 'utf8')), cfg, WLEN[name] || 1));
+  }
+  return MESHES.get(file);
+}
 
 let MAT = 0, BBHIT = false;
 function map(x, y, z, wantMat) {
@@ -257,6 +443,7 @@ function normal(x, y, z) {
   NRM[0] = nx / l; NRM[1] = ny / l; NRM[2] = nz / l;
 }
 function shadow(px, py, pz, dx, dy, dz, tmax, k) {
+  if (MESH && meshHit(MESH, px, py, pz, dx, dy, dz, tmax, true) > 0) return 0;
   let res = 1, t = 0.01;
   for (let i = 0; i < 80 && t < tmax; i++) {
     const h = map(px + dx * t, py + dy * t, pz + dz * t, false);
@@ -272,7 +459,8 @@ function occl(px, py, pz, nx, ny, nz) {
     const h = 0.008 + 0.028 * i;
     o += (h - map(px + nx * h, py + ny * h, pz + nz * h, false)) * s; s *= 0.72;
   }
-  o = 1 - 2.6 * o; return o < 0 ? 0 : o > 1 ? 1 : o;
+  o = 1 - 2.6 * o; o = o < 0 ? 0 : o > 1 ? 1 : o;
+  return MESH ? o * meshAO(px, py, pz, nx, ny, nz) : o;
 }
 
 // ---------------------------------------------------------------- materiaux
@@ -565,7 +753,8 @@ if (!isMainThread) {
     if (job.cmd === 'grid') {
       for (;;) { const iz = Atomics.add(CNT, 0, 1); if (iz >= GR.n) break; gridSlice(iz); }
     } else if (job.cmd === 'weapon') {
-      WEAPON = job.weapon;
+      MESH = job.model ? loadMesh(job.model, WLIST[job.weapon].name) : null;
+      WEAPON = MESH ? -1 : job.weapon;  // maillage : la scene seule pour map(), l'arme par le BVH
       for (;;) {
         const row = Atomics.add(CNT, 1, 1); if (row >= H) break;
         for (let col = 0; col < W; col++) {
@@ -578,13 +767,21 @@ if (!isMainThread) {
           let cov = 0, r0 = 0, g0 = 0, b0 = 0, r1 = 0, g1 = 0, b1 = 0, th = -1, sh = 0;
           for (let s = 0; s < 4; s++) {
             rayDir(col + SUB[s][0], row + SUB[s][1], dir);
-            const t = march(CAM[0], CAM[1], CAM[2], dir[0], dir[1], dir[2]);
+            let t = march(CAM[0], CAM[1], CAM[2], dir[0], dir[1], dir[2]), mm;
+            if (MESH) {  // le maillage, s'il est devant la scene (la caisse peut le cacher)
+              t = meshHit(MESH, CAM[0], CAM[1], CAM[2], dir[0], dir[1], dir[2], t > 0 ? t : 1e9, false);
+              if (t <= 0) continue;
+              mm = MESH.TM[HT];
+              meshNormal(MESH, dir[0], dir[1], dir[2]);
+            }
             if (t <= 0) continue;
             const x = CAM[0] + dir[0] * t, y = CAM[1] + dir[1] * t, z = CAM[2] + dir[2] * t;
-            map(x, y, z, true);
-            if (MAT < 6) continue;
-            const mm = MAT;
-            normal(x, y, z);
+            if (!MESH) {
+              map(x, y, z, true);
+              if (MAT < 6) continue;
+              mm = MAT;
+              normal(x, y, z);
+            }
             shade(mm, x, y, z, NRM[0], NRM[1], NRM[2], dir[0], dir[1], dir[2], true);
             r0 += SH[0]; g0 += SH[1]; b0 += SH[2]; r1 += SH[3]; g1 += SH[4]; b1 += SH[5];
             cov++; th = t; sh = s;
@@ -598,7 +795,7 @@ if (!isMainThread) {
           DEP[i] = cov / 4;
         }
       }
-      WEAPON = -1;
+      WEAPON = -1; MESH = null;
     } else {
       for (;;) {
         const row = Atomics.add(CNT, 1, 1); if (row >= H) break;
@@ -649,6 +846,7 @@ if (!isMainThread) {
 
 // ---------------------------------------------------------------- programme principal
 const args = process.argv.slice(2);
+if (args[0] === '--list-weapons') { console.log(JSON.stringify(WLIST.map(w => [w.name, SIXNG[w.name]]))); process.exit(0); }  // tools\box-render\test\weapons-test.js
 const OUT = args[0];
 const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
 W = +(opt('--w') || 1280); H = +(opt('--h') || 720);
@@ -720,7 +918,7 @@ function bloom(img) {  // halo optique autour des zones tres lumineuses (quart d
   }
 }
 function vignette(x, y) { const dx = (x / W - 0.5) * 1.6, dy = (y / H - 0.55) * 1.9; return 1 - 0.42 * Math.min(1, Math.pow(dx * dx + dy * dy, 1.1)); }
-function encode(img, file) {  // ACES + sRGB + tramage, puis PNG
+function encode(img, file, tag) {  // ACES + sRGB + tramage, puis PNG
   const px = Buffer.alloc(N * 3);
   let seed = 12345;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return (seed >>> 0) / 4294967296; };
@@ -728,9 +926,12 @@ function encode(img, file) {  // ACES + sRGB + tramage, puis PNG
     const v = srgb(aces(img[i * 3 + c])) * 255 + (rnd() + rnd() - 1);
     px[i * 3 + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
   }
-  writePng(file, W, H, px);
+  writePng(file, W, H, px, 3, tag);
 }
-function writePng(file, w, h, rgb, ch = 3) {
+// Marqueur des images faites avec un modele de l'utilisateur (--models) : tools/make_release.py et
+// make_readme_images.py refusent les PNG qui le portent, pour qu'aucun rendu d'un modele du jeu ne soit publie.
+const USER_MODEL_TAG = 'leonida-undead:user-model';
+function writePng(file, w, h, rgb, ch = 3, tag = null) {
   const raw = Buffer.alloc((w * ch + 1) * h);
   for (let y = 0; y < h; y++) { raw[y * (w * ch + 1)] = 0; rgb.copy(raw, y * (w * ch + 1) + 1, y * w * ch, (y + 1) * w * ch); }
   const chunk = (type, data) => {
@@ -741,7 +942,7 @@ function writePng(file, w, h, rgb, ch = 3) {
   };
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = ch === 4 ? 6 : 2;
   fs.writeFileSync(file, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
-    chunk('IDAT', zlib.deflateSync(raw, { level: 7 })), chunk('IEND', Buffer.alloc(0))]));
+    ...(tag ? [chunk('tEXt', Buffer.from('Comment\0' + tag, 'latin1'))] : []), chunk('IDAT', zlib.deflateSync(raw, { level: 7 })), chunk('IEND', Buffer.alloc(0))]));
 }
 function compose(name, wantBase, testTint) {
   const Vb = blurVolume();
@@ -765,7 +966,7 @@ function compose(name, wantBase, testTint) {
   encode(light, path.join(OUT, 'light_' + name + '.png'));
 }
 
-function composeWeapon(name) {
+function composeWeapon(name, tag) {
   const rgba = Buffer.alloc(N * 4), light = new Float32Array(N * 3);
   let seed = 777;
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return (seed >>> 0) / 4294967296; };
@@ -781,8 +982,8 @@ function composeWeapon(name) {
     }
     rgba[i * 4 + 3] = Math.round(a * 255);
   }
-  writePng(path.join(OUT, 'arme_' + name + '.png'), W, H, rgba, 4);
-  encode(light, path.join(OUT, 'arme_' + name + '_lum.png'));
+  writePng(path.join(OUT, 'arme_' + name + '.png'), W, H, rgba, 4, tag);
+  encode(light, path.join(OUT, 'arme_' + name + '_lum.png'), tag);
 }
 function project(x, y, z) {
   const cb = camBasis(), vx = x - CAM[0], vy = y - CAM[1], vz = z - CAM[2];
@@ -799,11 +1000,22 @@ function writeScene() {
   fs.writeFileSync(path.join(OUT, 'scene.json'), JSON.stringify(sc, null, 1));
   fs.writeFileSync(path.join(OUT, 'scene.js'), 'window.SCENE = ' + JSON.stringify(sc) + ';\n');
 }
+function modelFor(name) {  // <dossier --models>/<nom>.obj s'il existe et se lit, sinon null (arme SDF)
+  const dir = opt('--models');
+  if (!dir) return null;
+  const f = path.resolve(dir, name + '.obj');
+  if (!fs.existsSync(f)) { console.log(`arme ${name} : pas de ${f}, arme SDF`); return null; }
+  // un OBJ exporte par SixNG nomme son modele : refuse celui d'une autre arme (image != arme recue)
+  const from = /^# SixNG Wavefront OBJ for (\S+)/.exec(fs.readFileSync(f, 'utf8').slice(0, 200));
+  if (from && from[1] !== SIXNG[name]) { console.log(`arme ${name} : ${f} est ${from[1]}, attendu ${SIXNG[name]}, arme SDF`); return null; }
+  try { loadMesh(f, name); return f; } catch (e) { console.log(`arme ${name} : ${f} illisible (${e.message}), arme SDF`); return null; }
+}
 async function weapon(k, angle) {
-  const t0 = Date.now();
-  CNT[1] = 0; await runAll({ cmd: 'weapon', weapon: k, angle, T: 2.4, loop: -1, open: 1 });
-  composeWeapon(WLIST[k].name);
-  console.log(`arme ${WLIST[k].name}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const t0 = Date.now(), model = modelFor(WLIST[k].name);
+  CNT[1] = 0; await runAll({ cmd: 'weapon', weapon: k, model, angle, T: 2.4, loop: -1, open: 1 });
+  composeWeapon(WLIST[k].name, model ? USER_MODEL_TAG : null);
+  MESHES.clear();
+  console.log(`arme ${WLIST[k].name}${model ? ' (maillage)' : ''}  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
 async function frame(job, name, test) {
   const t0 = Date.now();

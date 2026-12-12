@@ -5,10 +5,22 @@
 import hashlib, os, shutil, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+USER_MODEL_TAG = b'leonida-undead:user-model'  # marqueur PNG ecrit par tools\box-render\render.js --models
 OUR_SOUNDS = {
     'achat', 'refus', 'touche', 'tue', 'tete', 'manche_debut', 'manche_fin', 'manche_speciale', 'fin_partie',
     'menu_deplace', 'menu_valide', 'boite_ouverture', 'boite_tick', 'boite_arme', 'boite_fermeture', 'bonus_obtenu',
 }
+
+
+def user_model_images(folder):
+    """PNG marques par render.js --models, sous-dossiers compris (copytree les emballe aussi)."""
+    out = []
+    for base, _, files in os.walk(folder):
+        for f in files:
+            p = os.path.join(base, f)
+            if f.lower().endswith('.png') and USER_MODEL_TAG in open(p, 'rb').read():
+                out.append(os.path.relpath(p, folder))
+    return sorted(out)
 
 
 def main():
@@ -23,7 +35,12 @@ def main():
         shutil.copy2(os.path.join(mods, f), dst)
     shutil.copy2(os.path.join(ROOT, 'dist', 'ZombieMode.ini'), dst)
     shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
-    shutil.copytree(os.path.join(mods, 'ZombieMode', 'boite'), os.path.join(dst, 'ZombieMode', 'boite'))
+    boite = os.path.join(mods, 'ZombieMode', 'boite')
+    # rendus faits avec les modeles du jeu de l'utilisateur (render.js --models) : jamais dans la release
+    tagged = user_model_images(boite)
+    if tagged:
+        sys.exit('images rendues avec des modeles du jeu (render.js --models), refaites-les sans --models : ' + ', '.join(tagged))
+    shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'))
     kept, left = [], []
     for f in sorted(os.listdir(os.path.join(mods, 'ZombieMode', 'sons'))):
         p = os.path.join(mods, 'ZombieMode', 'sons', f)

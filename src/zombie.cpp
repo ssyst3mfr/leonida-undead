@@ -2251,24 +2251,25 @@ struct BoxWeapon {
     const char* kindEn;
     uint32_t hash;
     int tier;   // 0 ordinaire, 1 rare, 2 maudite, 3 demoniaque
-    int model;  // silhouette 3D : voir kBoxModel
+    int model;  // image de l'arme : kBoxModel (une par arme, meme ordre que WLIST de toolsox-renderender.js)
 };
 const BoxWeapon kBox[] = {
     {"Klose K17", "Pistolet", "Pistol", 0x5875B5DCu, 0, 0},
-    {"Girardi ES9", "Pistolet", "Pistol", 0x362C337Eu, 0, 0},
+    {"Girardi ES9", "Pistolet", "Pistol", 0x362C337Eu, 0, 8},
     {"Wortham WCR1", "Revolver", "Revolver", 0x40C2BFB8u, 0, 1},
-    {"Scorpio Akulus", "Pistolet automatique", "Machine Pistol", 0xA96D4140u, 0, 2},
+    {"Scorpio Akulus", "Pistolet automatique", "Machine Pistol", 0xA96D4140u, 0, 9},
     {"Vom Feuer VF5", "Pistolet-mitrailleur", "Submachine Gun", 0x9B877501u, 1, 2},
     {"Girardi AZ1200", "Fusil \xC3\xA0 pompe", "Shotgun", 0x2E40179Cu, 1, 3},
     {"Duke 556", "Fusil d'assaut", "Assault Rifle", 0x298D4E30u, 1, 4},
-    {"Kozlov KZ-59", "Fusil d'assaut", "Assault Rifle", 0x5DD5E66Du, 1, 4},
-    {"Hillinger M306", "Fusil de pr\xC3\xA9" "cision", "Sniper Rifle", 0xACBF3E81u, 2, 5},
+    {"Kozlov KZ-59", "Fusil d'assaut", "Assault Rifle", 0x5DD5E66Du, 1, 10},
+    {"Hillinger M306", "Fusil de pr\xC3\xA9" "cision", "Sniper Rifle", 0xACBF3E81u, 2, 11},
     {"Fairview FF-50", "Fusil de pr\xC3\xA9" "cision", "Sniper Rifle", 0xF6F083A9u, 2, 5},
     {"AdB M350", "Mitrailleuse", "Machine Gun", 0xD1882243u, 2, 6},
     {"Hauners H-AT", "Lance-roquettes", "Rocket Launcher", 0x1FEF3CBDu, 3, 7},
 };
-const char* const kBoxModel[] = {"pistolet", "revolver", "pm", "pompe", "assaut", "precision", "mitrailleuse", "roquettes"};
-constexpr int kBoxModels = 8;
+const char* const kBoxModel[] = {"pistolet", "revolver", "pm", "pompe", "assaut", "precision", "mitrailleuse", "roquettes",
+                                 "pistolet_es9", "akulus", "assaut_kz59", "precision_m306"};
+constexpr int kBoxModels = int(std::size(kBoxModel));
 constexpr float kTierWeight[] = {10.f, 6.f, 2.6f, 1.f};
 const char* const kTierName[] = {"ORDINAIRE", "RARE", "MAUDITE", "D\xC3\x89MONIAQUE"};
 const char* const kTierNameEn[] = {"COMMON", "RARE", "CURSED", "DEMONIC"};
