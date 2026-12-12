@@ -24,6 +24,7 @@ def user_model_images(folder):
 
 
 MODEL_EXTS = ('.obj', '.mtl', '.gltf', '.glb')  # maillages 3D ; le <nom>.json d'un maillage est refuse a part
+PLAYER_TOOLS = ('render.js', 'vrais-modeles.js', 'vrais-modeles.ps1', 'vrais-modeles.bat')
 
 
 def box_models():
@@ -77,7 +78,12 @@ def main():
     err = check_boite(boite)
     if err:
         sys.exit(err)
-    shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'))
+    # blocs/ : copie des images en blocs faite chez le joueur par outils\vrais-modeles
+    shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'), ignore=shutil.ignore_patterns('blocs'))
+    # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
+    os.makedirs(os.path.join(dst, 'ZombieMode', 'outils'))
+    for f in PLAYER_TOOLS:
+        shutil.copy2(os.path.join(ROOT, 'tools', 'box-render', f), os.path.join(dst, 'ZombieMode', 'outils'))
     kept, left = [], []
     for f in sorted(os.listdir(os.path.join(mods, 'ZombieMode', 'sons'))):
         p = os.path.join(mods, 'ZombieMode', 'sons', f)

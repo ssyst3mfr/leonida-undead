@@ -1,6 +1,10 @@
 # compilation
 build/
 *.obj
+# maillages 3D (modeles du jeu) : jamais versionnes
+*.mtl
+*.gltf
+*.glb
 *.exp
 *.lib
 *.pdb

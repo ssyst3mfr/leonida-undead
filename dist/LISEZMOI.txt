@@ -17,6 +17,14 @@ FICHIERS
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
   mods\ZombieMode\         images de la boite mystere, sons, zones (zones.txt)
+  mods\ZombieMode\outils\  vrais-modeles.bat : vrais modeles des armes dans la boite (voir plus bas)
+
+VRAIS MODELES DES ARMES (facultatif)
+  La release ne contient rien du jeu : les armes de la boite sont faites de blocs. Pour voir les vrais
+  modeles, ferme le jeu et double-clique sur mods\ZombieMode\outils\vrais-modeles.bat. Il telecharge
+  SixNG (et Node.js s'il manque) dans %LOCALAPPDATA%\LeonidaUndead\outils, lit les 12 armes de TON jeu
+  et refait leurs images (moins d'une minute). Les images en blocs sont copiees dans boite\blocs ;
+  une arme introuvable garde son image en blocs. Detail : page GitHub.
 
 TOUCHES
   F4                     ouvrir / fermer le menu (modifiable dans ZombieMode.ini)
