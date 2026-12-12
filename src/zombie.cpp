@@ -2251,7 +2251,7 @@ struct BoxWeapon {
     const char* kindEn;
     uint32_t hash;
     int tier;   // 0 ordinaire, 1 rare, 2 maudite, 3 demoniaque
-    int model;  // image de l'arme : kBoxModel (une par arme, meme ordre que WLIST de toolsox-renderender.js)
+    int model;  // image de l'arme : kBoxModel (une par arme, meme ordre que WLIST de tools/box-render/render.js)
 };
 const BoxWeapon kBox[] = {
     {"Klose K17", "Pistolet", "Pistol", 0x5875B5DCu, 0, 0},
