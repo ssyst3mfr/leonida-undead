@@ -14,6 +14,16 @@ const wlist = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '.
 assert.deepStrictEqual(wlist.map(w => w[0]), models, 'WLIST (render.js) et kBoxModel (zombie.cpp) doivent avoir les memes noms, dans le meme ordre');
 assert.strictEqual(box.length, 12, 'kBox lu en entier');
 assert.deepStrictEqual(box.map(b => b[1]).sort((a, b) => a - b), models.map((_, i) => i), 'une image par arme de la boite, chacune utilisee une fois');
+// table de la PR n 1 ecrite en dur : un echange de deux index dans kBox ou kBoxModel doit faire echouer le test
+const EXPECTED = [
+  ['Klose K17', 'pistolet', 'w_pi_klose_01'], ['Girardi ES9', 'pistolet_es9', 'w_pi_girardi_01'],
+  ['Wortham WCR1', 'revolver', 'w_rv_wortham_01'], ['Scorpio Akulus', 'akulus', 'w_pi_scorpio_01'],
+  ['Vom Feuer VF5', 'pm', 'w_smg_vomfeuer_01'], ['Girardi AZ1200', 'pompe', 'w_sg_girardi_01'],
+  ['Duke 556', 'assaut', 'w_ar_duke_01'], ['Kozlov KZ-59', 'assaut_kz59', 'w_ar_kozlov_01'],
+  ['Hillinger M306', 'precision_m306', 'w_tr_hillinger_01'], ['Fairview FF-50', 'precision', 'w_sr_fairview_01'],
+  ['AdB M350', 'mitrailleuse', 'w_mg_adb_01'], ['Hauners H-AT', 'roquettes', 'w_lr_hauners_01'],
+];
+assert.deepStrictEqual(box.map(([w, k]) => [w, models[k], wlist[k][1]]), EXPECTED, 'arme tiree -> image -> modele SixNG');
 for (const [name, sixng] of wlist) assert.match(sixng || '', /^w_[a-z]+_[a-z]+_\d\d$/, `modele SixNG de ${name}`);
 
 const dir = process.argv[2];
