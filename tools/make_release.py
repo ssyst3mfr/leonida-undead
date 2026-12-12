@@ -12,6 +12,17 @@ OUR_SOUNDS = {
 }
 
 
+def user_model_images(folder):
+    """PNG marques par render.js --models, sous-dossiers compris (copytree les emballe aussi)."""
+    out = []
+    for base, _, files in os.walk(folder):
+        for f in files:
+            p = os.path.join(base, f)
+            if f.lower().endswith('.png') and USER_MODEL_TAG in open(p, 'rb').read():
+                out.append(os.path.relpath(p, folder))
+    return sorted(out)
+
+
 def main():
     mods, ver = sys.argv[1], sys.argv[2]
     name = 'LeonidaUndead-v' + ver
@@ -26,7 +37,7 @@ def main():
     shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # rendus faits avec les modeles du jeu de l'utilisateur (render.js --models) : jamais dans la release
-    tagged = [f for f in os.listdir(boite) if f.endswith('.png') and USER_MODEL_TAG in open(os.path.join(boite, f), 'rb').read()]
+    tagged = user_model_images(boite)
     if tagged:
         sys.exit('images rendues avec des modeles du jeu (render.js --models), refaites-les sans --models : ' + ', '.join(tagged))
     shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'))
