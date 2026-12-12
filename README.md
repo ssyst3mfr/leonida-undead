@@ -116,17 +116,19 @@ it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept.
 }
 ```
 
-#### Real weapon models in the mystery box (optional)
+#### Real weapon models in the mystery box (automatic)
 
-The release ships weapons built from simple blocks: it cannot contain anything from the game. To see the real
-weapon models, render them once on your own PC from your own game:
+The release ships weapons built from simple blocks: it cannot contain anything from the game. **You have nothing to
+do**: the first time you start the game with the mod, it renders the real weapon models in the background from your
+own game (no window, low priority, 2 CPU cores, a few minutes). They are in the box the next time you start the game.
+The progress is in `mods\ZombieMode\outils\vrais-modeles.log`. After 3 failures it stops trying (delete
+`vrais-modeles.etat` next to it to try again); `real_models=0` in `ZombieMode.ini` turns it off.
 
-1. Close the game.
-2. Double-click `mods\ZombieMode\outils\vrais-modeles.bat`.
-3. Wait for `Vrais modeles : 12/12` (under a minute), then press a key.
+To run it by hand instead, close the game and double-click `mods\ZombieMode\outils\vrais-modeles.bat`.
 
-The script finds the game folder from the VODKA launcher settings (in `%APPDATA%\app.skuza.vodka` or next to
-`vodka-launcher.exe`). If it does not, give it yourself:
+The script finds your game folder wherever it is: the folder it used last time, the VODKA launcher settings
+(in `%APPDATA%\app.skuza.vodka` or next to `vodka-launcher.exe`), the Windows game list, then a search of your drives.
+If it still cannot find it, a window asks you to pick the folder, and it is remembered for next time. You can also give it yourself:
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\your game folder"`
 (the folder that contains `data.rpf`). It downloads, once, into `%LOCALAPPDATA%\LeonidaUndead\outils` (nothing is
 installed in Windows, and the SHA-256 of each download is checked):
@@ -136,7 +138,7 @@ installed in Windows, and the SHA-256 of each download is checked):
 
 The new images replace `arme_<name>.png` / `arme_<name>_lum.png` in `mods\ZombieMode\boite\`, and the original block
 images are copied into `boite\blocs\`. If the game, a model or the render fails, the weapon keeps its block image.
-Run it again after a mod update (the update brings the block images back). To undo, copy `boite\blocs\*` back into
+After a mod update (which brings the block images back), the mod renders them again by itself. To undo, copy `boite\blocs\*` back into
 `boite\`. These images come from the game: keep them for yourself, do not share them.
 
 **Uninstall:** delete `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder.
@@ -321,17 +323,20 @@ copie dans `mods`. Lors d'une mise à jour, ton `ZombieMode.ini` et ton `zones.t
 **Ça ne marche pas ?** Regarde `mods\ZombieMode.log` et `mods\ViceHook.log`. Vérifie que le jeu est bien fermé
 pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
-#### Vrais modèles des armes dans la boîte mystère (facultatif)
+#### Vrais modèles des armes dans la boîte mystère (automatique)
 
-La release livre des armes faites de blocs simples : elle ne peut rien contenir du jeu. Pour voir les vrais modèles
-des armes, fais-les rendre une fois sur ton PC, à partir de ton propre jeu :
+La release livre des armes faites de blocs simples : elle ne peut rien contenir du jeu. **Tu n'as rien à faire** : au
+premier lancement du jeu avec le mod, il rend les vrais modèles des armes en arrière-plan à partir de ton propre jeu
+(sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes). Ils sont dans la boîte au lancement suivant.
+L'avancement est dans `mods\ZombieMode\outils\vrais-modeles.log`. Après 3 échecs, il n'essaie plus (supprime
+`vrais-modeles.etat` à côté pour réessayer) ; `real_models=0` dans `ZombieMode.ini` le désactive.
 
-1. Ferme le jeu.
-2. Double-clique sur `mods\ZombieMode\outils\vrais-modeles.bat`.
-3. Attends `Vrais modeles : 12/12` (moins d'une minute), puis appuie sur une touche.
+Pour le lancer à la main, ferme le jeu et double-clique sur `mods\ZombieMode\outils\vrais-modeles.bat`.
 
-Le script trouve le dossier du jeu dans les réglages du lanceur VODKA (dans `%APPDATA%\app.skuza.vodka` ou à côté
-de `vodka-launcher.exe`). Sinon, indique-le toi-même :
+Le script trouve ton dossier de jeu où qu'il soit : le dossier utilisé la dernière fois, les réglages du lanceur VODKA
+(dans `%APPDATA%\app.skuza.vodka` ou à côté de `vodka-launcher.exe`), la liste des jeux de Windows, puis une recherche
+sur tes disques. S'il ne le trouve toujours pas, une fenêtre te demande de choisir le dossier, retenu pour la fois suivante.
+Tu peux aussi l'indiquer toi-même :
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\dossier du jeu"`
 (le dossier qui contient `data.rpf`). Il télécharge une seule fois, dans `%LOCALAPPDATA%\LeonidaUndead\outils`
 (rien n'est installé dans Windows, et l'empreinte SHA-256 de chaque fichier est vérifiée) :
@@ -341,7 +346,7 @@ de `vodka-launcher.exe`). Sinon, indique-le toi-même :
 
 Les nouvelles images remplacent `arme_<nom>.png` / `arme_<nom>_lum.png` dans `mods\ZombieMode\boite\`, et les images
 en blocs d'origine sont copiées dans `boite\blocs\`. Si le jeu, un modèle ou le rendu échoue, l'arme garde son image
-en blocs. Relance-le après une mise à jour du mod (elle remet les images en blocs). Pour revenir en arrière, recopie
+en blocs. Après une mise à jour du mod (qui remet les images en blocs), le mod les refait tout seul. Pour revenir en arrière, recopie
 `boite\blocs\*` dans `boite\`. Ces images viennent du jeu : garde-les pour toi, ne les partage pas.
 
 **Désinstaller :** supprime `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode`.

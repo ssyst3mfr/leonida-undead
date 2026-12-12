@@ -9,19 +9,89 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const RENDER = path.join(__dirname, 'render.js');
 const TAG = 'leonida-undead:user-model';  // marqueur des PNG faits avec un modele (render.js)
 
-// Dossier du jeu (celui qui contient data.rpf) : --game, puis SIXNG_GAME, puis le dossier choisi dans le lanceur VODKA.
-// Le lanceur garde ses reglages dans %APPDATA%\app.skuza.vodka, ou a cote de vodka-launcher.exe (installation
-// portable) : le mod etant dans <dossier VODKA>\mods\ZombieMode\boite, ce dossier est trois niveaux au-dessus.
-function findGame(arg, env = process.env, boite = null) {
-  const cands = [arg, env.SIXNG_GAME];
+// Dossier du jeu : celui qui contient data.rpf et l'executable de la console (game_scarlett_master.exe) ou
+// MicrosoftGame.Config. Chaque joueur l'a ailleurs, donc on essaie, dans l'ordre :
+//   1. -Game / --game, puis la variable SIXNG_GAME ;
+//   2. le dossier retenu la derniere fois (%LOCALAPPDATA%\LeonidaUndead\jeu.txt) ;
+//   3. les reglages du lanceur VODKA : %APPDATA%\app.skuza.vodka, ou launcher-config.json dans un dossier parent du mod
+//      (installation portable : <dossier VODKA>\mods\ZombieMode\...) ;
+//   4. la liste des jeux de Windows (Game Bar) : vodka.exe y garde le chemin du jeu, VIctory y est dans le dossier du jeu ;
+//   5. une recherche sur les disques (4 niveaux de dossiers au plus).
+// Rien trouve : null, et vrais-modeles.ps1 ouvre une fenetre pour choisir le dossier.
+const isGame = d => !!d && fs.existsSync(path.join(d, 'data.rpf')) &&
+  (fs.existsSync(path.join(d, 'game_scarlett_master.exe')) || fs.existsSync(path.join(d, 'MicrosoftGame.Config')));
+
+const rememberFile = env => path.join(env.LOCALAPPDATA || os.tmpdir(), 'LeonidaUndead', 'jeu.txt');
+const readText = f => { try { return fs.readFileSync(f, 'utf8').replace(/^﻿/, '').trim(); } catch { return null; } };
+
+function launcherGames(env, boite) {
   const cfgs = [path.join(env.APPDATA || '', 'app.skuza.vodka', 'launcher-config.json')];
-  if (boite) cfgs.push(path.resolve(boite, '..', '..', '..', 'launcher-config.json'));
+  for (let d = boite && path.resolve(boite); d && path.dirname(d) !== d; d = path.dirname(d)) cfgs.push(path.join(d, 'launcher-config.json'));
+  const out = [];
   for (const f of cfgs) {
-    try {
-      cands.push(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')).paths.gameDir);
-    } catch { /* pas de reglages du lanceur ici */ }
+    try { out.push(JSON.parse(readText(f)).paths.gameDir); } catch { /* pas de reglages du lanceur ici */ }
   }
-  return cands.find(d => d && fs.existsSync(path.join(d, 'data.rpf'))) || null;
+  return out;
+}
+
+// Chemins de jeu dans le texte de `reg query` de la liste des jeux de Windows (HKCU\System\GameConfigStore\Children).
+function registryGames(text) {
+  const out = [];
+  for (const m of String(text).matchAll(/([A-Za-z]:\\[^\r\n"|]*?)\\(?:game_scarlett_master|victory)\.exe/gi)) out.push(m[1]);
+  return out;
+}
+
+function readRegistry() {
+  const q = what => {
+    try {
+      return execFileSync('reg', ['query', 'HKCU\\System\\GameConfigStore\\Children', '/s', '/d', '/f', what],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000 });
+    } catch { return ''; }  // rien trouve : reg sort avec le code 1
+  };
+  return q('game_scarlett_master') + q('victory.exe');
+}
+
+// Recherche en largeur sur chaque disque, sans descendre dans Windows, les dossiers caches ou plus de 4 niveaux.
+function scanDrives(roots, maxDepth = 4, maxDirs = 40000) {
+  const skip = /^(windows|\$recycle\.bin|system volume information|programdata|recovery|msocache|node_modules|\..*)$/i;
+  let seen = 0;
+  for (const root of roots) {
+    let level = [root];
+    for (let depth = 0; depth <= maxDepth && level.length; depth++) {
+      const next = [];
+      for (const d of level) {
+        if (++seen > maxDirs) return null;
+        if (isGame(d)) return d;
+        if (depth === maxDepth) continue;
+        let ents = [];
+        try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+        for (const e of ents) if (e.isDirectory() && !skip.test(e.name)) next.push(path.join(d, e.name));
+      }
+      level = next;
+    }
+  }
+  return null;
+}
+
+const drives = () => 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l => l + ':\\').filter(r => fs.existsSync(r));
+
+// opts.search = false : seulement 1 a 3 (les tests ne fouillent pas la machine).
+function findGame(arg, env = process.env, boite = null, opts = {}) {
+  const search = opts.search !== undefined ? opts.search : !env.LEONIDA_NO_SEARCH;
+  const quick = [arg, env.SIXNG_GAME, readText(rememberFile(env)), ...launcherGames(env, boite)];
+  const hit = quick.find(isGame);
+  if (hit || !search) return hit || null;
+  const reg = registryGames(opts.registry !== undefined ? opts.registry : readRegistry()).find(isGame);
+  if (reg) return reg;
+  console.log('Recherche du jeu sur les disques...');
+  return scanDrives(opts.roots || drives());
+}
+
+function remember(game, env = process.env) {
+  try {
+    fs.mkdirSync(path.dirname(rememberFile(env)), { recursive: true });
+    fs.writeFileSync(rememberFile(env), game);
+  } catch { /* pas grave : on cherchera de nouveau */ }
 }
 
 const tagged = f => { try { return fs.readFileSync(f).includes(TAG); } catch { return false; } };
@@ -48,7 +118,7 @@ function main(argv) {
   const boite = path.resolve(opt('--boite') || path.join(__dirname, '..', 'boite')), sixng = opt('--sixng');
   if (!fs.existsSync(path.join(boite, 'base_00.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
   const game = findGame(opt('--game'), process.env, boite);
-  if (!game) { console.log('Jeu introuvable (aucun dossier avec data.rpf) : les images en blocs sont gardees. Indique-le avec -Game.'); return 1; }
+  if (!game) { console.log('Jeu introuvable : les images en blocs sont gardees.'); return 2; }  // 2 : vrais-modeles.ps1 demande le dossier
   console.log('Jeu : ' + game);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'leonida-modeles-'));
   try {
@@ -58,6 +128,7 @@ function main(argv) {
       { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1800000 });
     const err = e => String(e.stderr || e.message).trim().split('\n').pop();
     try { run('index', 'data.rpf'); } catch (e) { console.log('SixNG ne lit pas le jeu (' + err(e) + ') : les images en blocs sont gardees.'); return 1; }
+    remember(game);
     const list = JSON.parse(execFileSync(process.execPath, [RENDER, '--list-weapons'], { encoding: 'utf8' }));
     const models = path.join(work, 'models');
     fs.mkdirSync(models);
@@ -66,7 +137,7 @@ function main(argv) {
       try { run('weapon', s, '-o', path.join(models, n + '.obj')); found.push(n); } catch (e) { console.log(`${n} : modele ${s} introuvable (${err(e)})`); }
     }
     const r = found.length && spawnSync(process.execPath, [RENDER, path.join(work, 'out'), '--w', opt('--w') || '960', '--h', opt('--h') || '540',
-      '--weapons', '--only', found.join(','), '--models', models], { stdio: 'inherit' });
+      '--weapons', '--only', found.join(','), '--models', models, ...(opt('--workers') ? ['--workers', opt('--workers')] : [])], { stdio: 'inherit' });
     if (r && r.status !== 0) console.log('Rendu interrompu : seules les armes deja rendues sont remplacees.');
     const done = install(path.join(work, 'out'), boite, list.map(w => w[0]));
     const kept = list.map(w => w[0]).filter(n => !done.includes(n));
@@ -78,4 +149,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { findGame, install, main };
+module.exports = { findGame, isGame, registryGames, scanDrives, install, main };

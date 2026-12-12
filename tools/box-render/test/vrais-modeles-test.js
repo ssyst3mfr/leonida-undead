@@ -4,27 +4,51 @@
 // images en blocs, le repli quand le jeu ou SixNG echoue, et qu'aucun modele ne reste.
 // Usage : node tools\box-render\test\vrais-modeles-test.js
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
-const { findGame, main } = require('../vrais-modeles');
+const { findGame, registryGames, scanDrives, main } = require('../vrais-modeles');
 
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'vrais-modeles-test-'));
-const game = path.join(T, 'jeu'), appdata = path.join(T, 'appdata');
-fs.mkdirSync(game); fs.writeFileSync(path.join(game, 'data.rpf'), '');
+const game = path.join(T, 'jeu'), appdata = path.join(T, 'appdata'), local = path.join(T, 'local');
+const makeGame = d => { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'data.rpf'), ''); fs.writeFileSync(path.join(d, 'game_scarlett_master.exe'), ''); };
+makeGame(game);
+// sans fouiller cette machine (registre, disques) ni lire son jeu.txt
+const fg = (arg, env = {}, boite = null) => findGame(arg, { LOCALAPPDATA: local, ...env }, boite, { search: false });
 
-// --- recherche du jeu : --game, SIXNG_GAME, lanceur VODKA (fichier avec BOM), sinon null
+// --- recherche du jeu : --game, SIXNG_GAME, jeu.txt, lanceur VODKA (fichier avec BOM), sinon null
 const cfg = path.join(appdata, 'app.skuza.vodka');
 fs.mkdirSync(cfg, { recursive: true });
-fs.writeFileSync(path.join(cfg, 'launcher-config.json'), '﻿' + JSON.stringify({ paths: { gameDir: game } }));
-assert.strictEqual(findGame(null, { APPDATA: appdata }), game, 'dossier du lanceur VODKA');
-assert.strictEqual(findGame(path.join(T, 'rien'), { APPDATA: appdata }), game, 'mauvais --game : on passe au suivant');
-assert.strictEqual(findGame(game, {}), game, '--game');
-assert.strictEqual(findGame(null, { SIXNG_GAME: game }), game, 'SIXNG_GAME');
-assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }), null, 'jeu introuvable');
-// installation portable : launcher-config.json a cote du lanceur, trois niveaux au-dessus de mods\ZombieMode\boite
+fs.writeFileSync(path.join(cfg, 'launcher-config.json'), '\uFEFF' + JSON.stringify({ paths: { gameDir: game } }));
+assert.strictEqual(fg(null, { APPDATA: appdata }), game, 'dossier du lanceur VODKA');
+assert.strictEqual(fg(path.join(T, 'rien'), { APPDATA: appdata }), game, 'mauvais --game : on passe au suivant');
+assert.strictEqual(fg(game), game, '--game');
+assert.strictEqual(fg(null, { SIXNG_GAME: game }), game, 'SIXNG_GAME');
+assert.strictEqual(fg(null, { APPDATA: path.join(T, 'vide') }), null, 'jeu introuvable');
+// un dossier avec data.rpf mais sans l'executable de la console n'est pas le jeu
+const fauxJeu = path.join(T, 'autre-jeu');
+fs.mkdirSync(fauxJeu); fs.writeFileSync(path.join(fauxJeu, 'data.rpf'), '');
+assert.strictEqual(fg(fauxJeu), null, 'data.rpf seul ne suffit pas');
+// installation portable : launcher-config.json dans un dossier parent du mod (<dossier VODKA>\mods\ZombieMode\boite)
 const portable = path.join(T, 'vodka');
 fs.mkdirSync(path.join(portable, 'mods', 'ZombieMode', 'boite'), { recursive: true });
 fs.writeFileSync(path.join(portable, 'launcher-config.json'), JSON.stringify({ paths: { gameDir: game } }));
-assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }, path.join(portable, 'mods', 'ZombieMode', 'boite')), game, 'lanceur VODKA portable');
-assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }, path.join(T, 'boite-ailleurs')), null, 'pas de lanceur a cote');
+assert.strictEqual(fg(null, {}, path.join(portable, 'mods', 'ZombieMode', 'boite')), game, 'lanceur VODKA portable');
+assert.strictEqual(fg(null, {}, path.join(T, 'boite-ailleurs')), null, 'pas de lanceur a cote');
+// dossier retenu la derniere fois
+fs.mkdirSync(path.join(local, 'LeonidaUndead'), { recursive: true });
+fs.writeFileSync(path.join(local, 'LeonidaUndead', 'jeu.txt'), game);
+assert.strictEqual(fg(null), game, 'jeu.txt');
+fs.rmSync(path.join(local, 'LeonidaUndead'), { recursive: true });
+// liste des jeux de Windows : vodka.exe garde le chemin dans ses arguments, victory.exe est dans le dossier du jeu
+const reg = '    Arguments    REG_SZ    run ' + game + '\\game_scarlett_master.exe --execute --console series-s\r\n' +
+  '    MatchedExeFullPath    REG_SZ    D:\\Jeux\\GTA VI\\victory.exe\r\n    MatchedExeFullPath    REG_SZ    C:\\Steam\\autre.exe\r\n';
+assert.deepStrictEqual(registryGames(reg), [game, 'D:\\Jeux\\GTA VI'], 'chemins de la liste des jeux');
+assert.strictEqual(findGame(null, { LOCALAPPDATA: local }, null, { registry: reg, roots: [] }), game, 'jeu trouve par la liste des jeux');
+// recherche sur les disques : 4 niveaux au plus
+const disque = path.join(T, 'disque');
+makeGame(path.join(disque, 'Jeux', 'Rockstar', 'GTA VI'));
+assert.strictEqual(scanDrives([disque]), path.join(disque, 'Jeux', 'Rockstar', 'GTA VI'), 'jeu trouve sur le disque');
+makeGame(path.join(T, 'profond', 'a', 'b', 'c', 'd', 'jeu'));
+assert.strictEqual(scanDrives([path.join(T, 'profond')]), null, 'trop profond : pas cherche');
+assert.strictEqual(findGame(null, { LOCALAPPDATA: local }, null, { registry: '', roots: [disque] }), path.join(disque, 'Jeux', 'Rockstar', 'GTA VI'), 'repli sur les disques');
 
 // --- faux SixNG : index ok (sauf FAKE_SIXNG_FAIL), seul le pistolet existe dans le "jeu"
 const fake = path.join(T, 'sixng.js');
@@ -56,8 +80,8 @@ const tmp0 = temps();
 const args = ['--sixng', fake, '--boite', boite, '--game', game, '--w', '320', '--h', '180'];
 
 // jeu introuvable ou illisible : rien ne change (sans le lanceur VODKA ni le jeu de cette machine)
-process.env.APPDATA = path.join(T, 'vide'); delete process.env.SIXNG_GAME;
-assert.strictEqual(main(['--sixng', fake, '--boite', boite, '--game', path.join(T, 'rien')]), 1, 'jeu introuvable');
+process.env.APPDATA = path.join(T, 'vide'); process.env.LOCALAPPDATA = local; process.env.LEONIDA_NO_SEARCH = '1'; delete process.env.SIXNG_GAME;
+assert.strictEqual(main(['--sixng', fake, '--boite', boite, '--game', path.join(T, 'rien')]), 2, 'jeu introuvable : code 2, le script demande le dossier');
 process.env.FAKE_SIXNG_FAIL = '1';
 assert.strictEqual(main(args), 1, 'SixNG en echec');
 delete process.env.FAKE_SIXNG_FAIL;
@@ -70,6 +94,8 @@ assert.ok(tag('arme_pistolet.png') && tag('arme_pistolet_lum.png'), 'pistolet re
 assert.strictEqual(fs.readFileSync(path.join(boite, 'blocs', 'arme_pistolet.png'), 'latin1'), 'blocs arme_pistolet.png', 'blocs d\'origine copies');
 for (const n of names.filter(n => n !== 'pistolet'))
   assert.strictEqual(fs.readFileSync(path.join(boite, `arme_${n}.png`), 'latin1'), `blocs arme_${n}.png`, n + ' garde ses blocs');
+
+assert.strictEqual(fs.readFileSync(path.join(local, 'LeonidaUndead', 'jeu.txt'), 'utf8'), game, 'dossier du jeu retenu');
 
 // relance : la copie des blocs n'est pas ecrasee par le rendu du modele
 assert.strictEqual(main(args), 0);

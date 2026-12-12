@@ -860,7 +860,7 @@ const buf = {
 };
 const S0 = new Float32Array(buf.s0), S1 = new Float32Array(buf.s1), V = new Float32Array(buf.v), DEP = new Float32Array(buf.d);
 const CNT = new Int32Array(buf.cnt);
-const NW = Math.max(1, os.cpus().length - 1);
+const NW = Math.max(1, +opt('--workers') || os.cpus().length - 1);  // --workers 2 : rendu discret, jeu lance
 const workers = Array.from({ length: NW }, () => new Worker(__filename, { workerData: { W, H, buf } }));
 // un worker qui plante ou sort rejette la promesse (sinon on l'attendrait sans fin)
 const runAll = job => Promise.all(workers.map(w => new Promise((res, rej) => {

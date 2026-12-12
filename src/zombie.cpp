@@ -202,6 +202,7 @@ struct Config {
     int zombieVolume = 100;
     int nightHour = 0;  // heure imposee pendant le mode, -1 = ne pas toucher
     int bonusChance = 4;  // % de chances qu'un zombie tue laisse un bonus
+    int realModels = 1;  // 1 : rendre les vraies armes de la boite depuis le jeu du joueur (outils\vrais-modeles)
 } C;
 
 // Langue des textes a l'ecran : anglais par defaut, francais avec [game] language=fr (ou depuis le menu F4).
@@ -241,6 +242,9 @@ const char* const kDefaultIni =
     "hour=0\n"
     "; chance in percent that a killed zombie drops a power-up\n"
     "bonus_chance=4\n"
+    "; 1 = the mystery box shows the real weapon models, rendered once in the background from your own game\n"
+    "; (ZombieMode\\outils\\vrais-modeles), 0 = keep the block weapons\n"
+    "real_models=1\n"
     "[sound]\n"
     "; 0 = muted, 100 = full volume\n"
     "volume=80\n"
@@ -274,6 +278,7 @@ void loadConfig() {
     C.startMoney = std::max(0, iniInt(ini, L"game", L"start_money", L"jeu", L"argent_depart", 500));
     C.nightHour = std::clamp(iniInt(ini, L"game", L"hour", L"jeu", L"heure", 0), -1, 23);
     C.bonusChance = std::clamp(iniInt(ini, L"game", L"bonus_chance", L"jeu", L"bonus_chance", 4), 0, 100);
+    C.realModels = iniInt(ini, L"game", L"real_models", L"jeu", L"vrais_modeles", 1) != 0;
     wchar_t lang[16] = {};
     GetPrivateProfileStringW(L"game", L"language", L"en", lang, 16, ini.c_str());
     g_en = towlower(lang[0]) != L'f';
@@ -3095,8 +3100,77 @@ void gameOver(const char*) {
     play(S_GAMEOVER);
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
+// Au demarrage, si ces images sont encore les blocs, il lance ZombieMode\outils\vrais-modeles.ps1 -Auto en
+// arriere-plan : sans fenetre, en priorite basse et sur 2 coeurs, il rend les 12 armes depuis le jeu installe du
+// joueur (SixNG + render.js --models). Les nouvelles images sont chargees au lancement suivant. Apres 3 echecs
+// (vrais-modeles.etat), il ne reessaie plus ; journal dans ZombieMode\outils\vrais-modeles.log.
+// ---------------------------------------------------------------------------------------------------------------
+namespace realmodels {
+
+std::string readAll(const std::wstring& f) {
+    std::string data;
+    FILE* h = nullptr;
+    if (_wfopen_s(&h, f.c_str(), L"rb") != 0 || !h) return data;
+    char buf[65536];
+    for (size_t n; (n = fread(buf, 1, sizeof buf, h)) > 0;) data.append(buf, n);
+    fclose(h);
+    return data;
+}
+
+void start() {
+    if (!C.realModels) {
+        logf("vrais modeles : desactives (real_models=0)");
+        return;
+    }
+    const std::wstring box = g_dir + L"\\ZombieMode\\boite\\", tools = g_dir + L"\\ZombieMode\\outils\\";
+    const std::wstring ps1 = tools + L"vrais-modeles.ps1";
+    if (GetFileAttributesW(ps1.c_str()) == INVALID_FILE_ATTRIBUTES) return;
+    int real = 0;
+    for (int k = 0; k < kBoxModels; ++k) {
+        const std::string name = std::string("arme_") + kBoxModel[k] + ".png";
+        real += readAll(box + std::wstring(name.begin(), name.end())).find("leonida-undead:user-model") != std::string::npos;
+    }
+    if (real == kBoxModels) {
+        logf("vrais modeles : les %d armes de la boite sont deja les vraies", real);
+        return;
+    }
+    const std::string etat = readAll(tools + L"vrais-modeles.etat");
+    const size_t d = etat.find_first_of("0123456789");
+    const int fails = d == std::string::npos ? 0 : atoi(etat.c_str() + d);
+    if (fails >= 3) {
+        logf("vrais modeles : %d echecs, plus d'essai automatique (voir ZombieMode\\outils\\vrais-modeles.log ; "
+             "supprimer vrais-modeles.etat pour reessayer)", fails);
+        return;
+    }
+    wchar_t sys[MAX_PATH] = {};
+    GetSystemDirectoryW(sys, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(sys) + L"\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive "
+                       L"-ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps1 + L"\" -Auto";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    const DWORD flags = CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS;
+    // hors du job du jeu si possible, pour que le rendu finisse meme si on quitte le jeu
+    bool ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, nullptr,
+                             tools.c_str(), &si, &pi);
+    if (!ok) ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, flags, nullptr, tools.c_str(), &si, &pi);
+    if (!ok) {
+        logf("vrais modeles : lancement impossible (erreur %lu)", GetLastError());
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan (vraies armes au prochain lancement, "
+         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels);
+}
+
+}  // namespace realmodels
+
 void mainFiber() {
     logf("fibre principale demarree (ViceHook %06X, jeu %u)", getHookVersion(), getGameVersion());
+    realmodels::start();
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
     bool sweepDue = false;
     while (true) {
