@@ -116,6 +116,28 @@ it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept.
 }
 ```
 
+#### Real weapon models in the mystery box (optional)
+
+The release ships weapons built from simple blocks: it cannot contain anything from the game. To see the real
+weapon models, render them once on your own PC from your own game:
+
+1. Close the game.
+2. Double-click `mods\ZombieMode\outils\vrais-modeles.bat`.
+3. Wait for `Vrais modeles : 12/12` (under a minute), then press a key.
+
+The script finds the game folder from the VODKA launcher settings. If it does not, give it yourself:
+`powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\your game folder"`
+(the folder that contains `data.rpf`). It downloads, once, into `%LOCALAPPDATA%\LeonidaUndead\outils` (nothing is
+installed in Windows, and the SHA-256 of each download is checked):
+- the [SixNG](https://github.com/holdmysocks/SixNG) extractor v0.49.0 (GPL-3.0, 28 MB), which reads the 12 weapon
+  models from your game into a temporary folder that is deleted at the end;
+- a portable [Node.js](https://nodejs.org) v26.15.0 (41 MB), only if `node` is not installed already.
+
+The new images replace `arme_<name>.png` / `arme_<name>_lum.png` in `mods\ZombieMode\boite\`, and the original block
+images are copied into `boite\blocs\`. If the game, a model or the render fails, the weapon keeps its block image.
+Run it again after a mod update (the update brings the block images back). To undo, copy `boite\blocs\*` back into
+`boite\`. These images come from the game: keep them for yourself, do not share them.
+
 **Uninstall:** delete `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder.
 
 ### Controls
@@ -191,7 +213,9 @@ them.
    `{ "rot": [rx, ry, rz], "len": 0.45, "auto": false, "mat": { "<usemtl regex>": "metal|poly|wood|olive" } }`.
 3. Copy `assets\boite-models\arme_*.png` into your game's `mods\ZombieMode\boite\` (keep a copy of the originals).
 
-Loader test: `node tools\box-render\test\mesh-test.js` (makes its own small OBJ, no game file).
+Loader test: `node tools\box-render\test\mesh-test.js` (makes its own small OBJ, no game file). The player script
+(`tools\box-render\vrais-modeles.ps1` / `.js` / `.bat`, shipped in `mods\ZombieMode\outils\` by `make_release.py`):
+`node tools\box-render\test\vrais-modeles-test.js` (fake SixNG and fake game, no game file).
 `make_release.py` also refuses a `boite\` folder that holds a model (`.obj`, `.mtl`, `.gltf`, `.glb`, `<name>.json`)
 or lacks any `arme_<name>.png` / `arme_<name>_lum.png`.
 
@@ -296,6 +320,28 @@ copie dans `mods`. Lors d'une mise à jour, ton `ZombieMode.ini` et ton `zones.t
 **Ça ne marche pas ?** Regarde `mods\ZombieMode.log` et `mods\ViceHook.log`. Vérifie que le jeu est bien fermé
 pendant la copie (`ViceHook.dll` est verrouillé tant qu'il tourne).
 
+#### Vrais modèles des armes dans la boîte mystère (facultatif)
+
+La release livre des armes faites de blocs simples : elle ne peut rien contenir du jeu. Pour voir les vrais modèles
+des armes, fais-les rendre une fois sur ton PC, à partir de ton propre jeu :
+
+1. Ferme le jeu.
+2. Double-clique sur `mods\ZombieMode\outils\vrais-modeles.bat`.
+3. Attends `Vrais modeles : 12/12` (moins d'une minute), puis appuie sur une touche.
+
+Le script trouve le dossier du jeu dans les réglages du lanceur VODKA. Sinon, indique-le toi-même :
+`powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\dossier du jeu"`
+(le dossier qui contient `data.rpf`). Il télécharge une seule fois, dans `%LOCALAPPDATA%\LeonidaUndead\outils`
+(rien n'est installé dans Windows, et l'empreinte SHA-256 de chaque fichier est vérifiée) :
+- l'extracteur [SixNG](https://github.com/holdmysocks/SixNG) v0.49.0 (GPL-3.0, 28 Mo), qui lit les 12 modèles
+  d'armes de ton jeu dans un dossier temporaire effacé à la fin ;
+- un [Node.js](https://nodejs.org) v26.15.0 portable (41 Mo), seulement si `node` n'est pas déjà installé.
+
+Les nouvelles images remplacent `arme_<nom>.png` / `arme_<nom>_lum.png` dans `mods\ZombieMode\boite\`, et les images
+en blocs d'origine sont copiées dans `boite\blocs\`. Si le jeu, un modèle ou le rendu échoue, l'arme garde son image
+en blocs. Relance-le après une mise à jour du mod (elle remet les images en blocs). Pour revenir en arrière, recopie
+`boite\blocs\*` dans `boite\`. Ces images viennent du jeu : garde-les pour toi, ne les partage pas.
+
 **Désinstaller :** supprime `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode`.
 
 ### Touches
@@ -361,6 +407,8 @@ git, et `make_release.py` / `make_readme_images.py` refusent ces images).
 3. Copie `assets\boite-models\arme_*.png` dans `mods\ZombieMode\boite\` de ton jeu (garde les originaux).
 
 Test du chargeur : `node tools\box-render\test\mesh-test.js` (il crée son propre petit OBJ, aucun fichier du jeu).
+Script du joueur (`tools\box-render\vrais-modeles.ps1` / `.js` / `.bat`, livré dans `mods\ZombieMode\outils\` par
+`make_release.py`) : `node tools\box-render\test\vrais-modeles-test.js` (faux SixNG et faux jeu, aucun fichier du jeu).
 `make_release.py` refuse aussi un dossier `boite\` qui contient un modèle (`.obj`, `.mtl`, `.gltf`, `.glb`,
 `<nom>.json`) ou auquel il manque une image `arme_<nom>.png` / `arme_<nom>_lum.png`.
 

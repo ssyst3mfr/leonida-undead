@@ -23,6 +23,8 @@ Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following
 - [VODKA](https://github.com/skuza-oss/vodka) by skuza (fork of larp), or another runtime that loads ViceHook ([VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA), LarpCity's larp).
 - Microsoft Windows APIs: Direct2D, DirectWrite, Windows Imaging Component, XAudio2, X3DAudio, Media Foundation.
 - Fonts Bahnschrift, Georgia, Impact and Segoe UI come with Windows and are not redistributed.
+- Downloaded on the player's PC by `ZombieMode\outils\vrais-modeles.ps1` (optional, not redistributed):
+  [SixNG](https://github.com/holdmysocks/SixNG) v0.49.0 (GPL-3.0) and, if missing, [Node.js](https://nodejs.org) v26.15.0 (MIT).
 
 ## References used to make the assets
 

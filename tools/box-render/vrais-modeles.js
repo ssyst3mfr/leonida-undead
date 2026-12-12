@@ -1,0 +1,76 @@
+'use strict';
+// Vrais modeles des armes dans la boite mystere, rendus chez le joueur a partir de SON jeu (lance par vrais-modeles.ps1).
+//   node vrais-modeles.js --sixng <sixng.exe> --boite <mods\ZombieMode\boite> [--game <dossier du jeu>] [--w 960 --h 540]
+// SixNG extrait les 12 modeles dans un dossier temporaire (efface a la fin), render.js --models fait les images, et seules
+// les paires arme_<nom>.png / arme_<nom>_lum.png rendues avec un modele remplacent les images en blocs (copie dans
+// boite\blocs). Jeu introuvable, modele introuvable ou rendu rate : l'arme garde son image en blocs.
+const { execFileSync, spawnSync } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+const RENDER = path.join(__dirname, 'render.js');
+const TAG = 'leonida-undead:user-model';  // marqueur des PNG faits avec un modele (render.js)
+
+// Dossier du jeu (celui qui contient data.rpf) : --game, puis SIXNG_GAME, puis le dossier choisi dans le lanceur VODKA.
+function findGame(arg, env = process.env) {
+  const cands = [arg, env.SIXNG_GAME];
+  try {
+    const cfg = fs.readFileSync(path.join(env.APPDATA || '', 'app.skuza.vodka', 'launcher-config.json'), 'utf8');
+    cands.push(JSON.parse(cfg.replace(/^﻿/, '')).paths.gameDir);
+  } catch { /* pas de lanceur VODKA */ }
+  return cands.find(d => d && fs.existsSync(path.join(d, 'data.rpf'))) || null;
+}
+
+const tagged = f => { try { return fs.readFileSync(f).includes(TAG); } catch { return false; } };
+
+// Copie dans boite les paires rendues avec un modele ; l'image en blocs d'origine part une fois dans boite\blocs.
+function install(out, boite, names) {
+  const done = [];
+  for (const n of names) {
+    const files = [`arme_${n}.png`, `arme_${n}_lum.png`];
+    if (!files.every(f => tagged(path.join(out, f)))) continue;
+    fs.mkdirSync(path.join(boite, 'blocs'), { recursive: true });
+    for (const f of files) {
+      const dst = path.join(boite, f), bak = path.join(boite, 'blocs', f);
+      if (fs.existsSync(dst) && !tagged(dst) && !fs.existsSync(bak)) fs.copyFileSync(dst, bak);
+      fs.copyFileSync(path.join(out, f), dst);
+    }
+    done.push(n);
+  }
+  return done;
+}
+
+function main(argv) {
+  const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
+  const boite = path.resolve(opt('--boite') || path.join(__dirname, '..', 'boite')), sixng = opt('--sixng');
+  if (!fs.existsSync(path.join(boite, 'base_00.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
+  const game = findGame(opt('--game'));
+  if (!game) { console.log('Jeu introuvable (aucun dossier avec data.rpf) : les images en blocs sont gardees. Indique-le avec -Game.'); return 1; }
+  console.log('Jeu : ' + game);
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'leonida-modeles-'));
+  try {
+    // shortcut: un .js passe pour --sixng tourne sous node (faux SixNG du test)
+    const [cmd, pre] = sixng.endsWith('.js') ? [process.execPath, [sixng]] : [sixng, []];
+    const run = (...a) => execFileSync(cmd, [...pre, ...a, '--game', game, '--work', path.join(work, 'sixng'), '--quiet'],
+      { stdio: ['ignore', 'ignore', 'pipe'], timeout: 1800000 });
+    const err = e => String(e.stderr || e.message).trim().split('\n').pop();
+    try { run('index', 'data.rpf'); } catch (e) { console.log('SixNG ne lit pas le jeu (' + err(e) + ') : les images en blocs sont gardees.'); return 1; }
+    const list = JSON.parse(execFileSync(process.execPath, [RENDER, '--list-weapons'], { encoding: 'utf8' }));
+    const models = path.join(work, 'models');
+    fs.mkdirSync(models);
+    const found = [];
+    for (const [n, s] of list) {
+      try { run('weapon', s, '-o', path.join(models, n + '.obj')); found.push(n); } catch (e) { console.log(`${n} : modele ${s} introuvable (${err(e)})`); }
+    }
+    const r = found.length && spawnSync(process.execPath, [RENDER, path.join(work, 'out'), '--w', opt('--w') || '960', '--h', opt('--h') || '540',
+      '--weapons', '--only', found.join(','), '--models', models], { stdio: 'inherit' });
+    if (r && r.status !== 0) console.log('Rendu interrompu : seules les armes deja rendues sont remplacees.');
+    const done = install(path.join(work, 'out'), boite, list.map(w => w[0]));
+    const kept = list.map(w => w[0]).filter(n => !done.includes(n));
+    console.log(`Vrais modeles : ${done.length}/${list.length}` + (kept.length ? ` ; images en blocs gardees : ${kept.join(', ')}` : ''));
+    return done.length ? 0 : 1;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });  // modeles extraits : jamais laisses dans le mod
+  }
+}
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
+module.exports = { findGame, install, main };
