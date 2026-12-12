@@ -125,7 +125,8 @@ weapon models, render them once on your own PC from your own game:
 2. Double-click `mods\ZombieMode\outils\vrais-modeles.bat`.
 3. Wait for `Vrais modeles : 12/12` (under a minute), then press a key.
 
-The script finds the game folder from the VODKA launcher settings. If it does not, give it yourself:
+The script finds the game folder from the VODKA launcher settings (in `%APPDATA%\app.skuza.vodka` or next to
+`vodka-launcher.exe`). If it does not, give it yourself:
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\your game folder"`
 (the folder that contains `data.rpf`). It downloads, once, into `%LOCALAPPDATA%\LeonidaUndead\outils` (nothing is
 installed in Windows, and the SHA-256 of each download is checked):
@@ -329,7 +330,8 @@ des armes, fais-les rendre une fois sur ton PC, à partir de ton propre jeu :
 2. Double-clique sur `mods\ZombieMode\outils\vrais-modeles.bat`.
 3. Attends `Vrais modeles : 12/12` (moins d'une minute), puis appuie sur une touche.
 
-Le script trouve le dossier du jeu dans les réglages du lanceur VODKA. Sinon, indique-le toi-même :
+Le script trouve le dossier du jeu dans les réglages du lanceur VODKA (dans `%APPDATA%\app.skuza.vodka` ou à côté
+de `vodka-launcher.exe`). Sinon, indique-le toi-même :
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\dossier du jeu"`
 (le dossier qui contient `data.rpf`). Il télécharge une seule fois, dans `%LOCALAPPDATA%\LeonidaUndead\outils`
 (rien n'est installé dans Windows, et l'empreinte SHA-256 de chaque fichier est vérifiée) :

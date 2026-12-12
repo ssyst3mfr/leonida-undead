@@ -19,6 +19,12 @@ assert.strictEqual(findGame(path.join(T, 'rien'), { APPDATA: appdata }), game, '
 assert.strictEqual(findGame(game, {}), game, '--game');
 assert.strictEqual(findGame(null, { SIXNG_GAME: game }), game, 'SIXNG_GAME');
 assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }), null, 'jeu introuvable');
+// installation portable : launcher-config.json a cote du lanceur, trois niveaux au-dessus de mods\ZombieMode\boite
+const portable = path.join(T, 'vodka');
+fs.mkdirSync(path.join(portable, 'mods', 'ZombieMode', 'boite'), { recursive: true });
+fs.writeFileSync(path.join(portable, 'launcher-config.json'), JSON.stringify({ paths: { gameDir: game } }));
+assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }, path.join(portable, 'mods', 'ZombieMode', 'boite')), game, 'lanceur VODKA portable');
+assert.strictEqual(findGame(null, { APPDATA: path.join(T, 'vide') }, path.join(T, 'boite-ailleurs')), null, 'pas de lanceur a cote');
 
 // --- faux SixNG : index ok (sauf FAKE_SIXNG_FAIL), seul le pistolet existe dans le "jeu"
 const fake = path.join(T, 'sixng.js');

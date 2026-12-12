@@ -10,12 +10,17 @@ const RENDER = path.join(__dirname, 'render.js');
 const TAG = 'leonida-undead:user-model';  // marqueur des PNG faits avec un modele (render.js)
 
 // Dossier du jeu (celui qui contient data.rpf) : --game, puis SIXNG_GAME, puis le dossier choisi dans le lanceur VODKA.
-function findGame(arg, env = process.env) {
+// Le lanceur garde ses reglages dans %APPDATA%\app.skuza.vodka, ou a cote de vodka-launcher.exe (installation
+// portable) : le mod etant dans <dossier VODKA>\mods\ZombieMode\boite, ce dossier est trois niveaux au-dessus.
+function findGame(arg, env = process.env, boite = null) {
   const cands = [arg, env.SIXNG_GAME];
-  try {
-    const cfg = fs.readFileSync(path.join(env.APPDATA || '', 'app.skuza.vodka', 'launcher-config.json'), 'utf8');
-    cands.push(JSON.parse(cfg.replace(/^﻿/, '')).paths.gameDir);
-  } catch { /* pas de lanceur VODKA */ }
+  const cfgs = [path.join(env.APPDATA || '', 'app.skuza.vodka', 'launcher-config.json')];
+  if (boite) cfgs.push(path.resolve(boite, '..', '..', '..', 'launcher-config.json'));
+  for (const f of cfgs) {
+    try {
+      cands.push(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')).paths.gameDir);
+    } catch { /* pas de reglages du lanceur ici */ }
+  }
   return cands.find(d => d && fs.existsSync(path.join(d, 'data.rpf'))) || null;
 }
 
@@ -42,7 +47,7 @@ function main(argv) {
   const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const boite = path.resolve(opt('--boite') || path.join(__dirname, '..', 'boite')), sixng = opt('--sixng');
   if (!fs.existsSync(path.join(boite, 'base_00.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
-  const game = findGame(opt('--game'));
+  const game = findGame(opt('--game'), process.env, boite);
   if (!game) { console.log('Jeu introuvable (aucun dossier avec data.rpf) : les images en blocs sont gardees. Indique-le avec -Game.'); return 1; }
   console.log('Jeu : ' + game);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'leonida-modeles-'));
