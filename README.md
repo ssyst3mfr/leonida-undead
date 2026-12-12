@@ -425,12 +425,13 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 | [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | — | The mod menu that inspired the F4 menu; zombie model names; criminal profile lock technique |
 | [MinHook](https://github.com/TsudaKageyu/minhook) | Tsuda Kageyu | BSD 2-Clause | Function hooking (inside ViceHook) |
 | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) NativeDB | modpapi & contributors | CC BY 4.0 | GTA VI native names and ids |
+| [SixNG](https://github.com/holdmysocks/SixNG) | holdmysocks | GPL-3.0 | Extracts the weapon models from your own game for `outils\vrais-modeles.bat` (downloaded on your PC, not shipped) |
 | [VODKA](https://github.com/skuza-oss/vodka) | skuza | — | The runtime this mod is made and tested on |
 | [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) · larp (LarpCity) | their authors | — | Runtimes ViceHook targets |
 
 **Contributors / Contributeurs**
 
-- [Cosatal](https://github.com/Cosatal) — mystery box: one image per box weapon (12 instead of 8, the shown weapon now matches the weapon you get), local rendering from your own game copy (`render.js --models`) and the release guard for those renders ([#1](https://github.com/ssyst3mfr/leonida-undead/pull/1)). / boîte mystère : une image par arme (12 au lieu de 8, l'arme affichée correspond enfin à l'arme reçue), rendu local depuis sa propre copie du jeu (`render.js --models`) et blocage de ces rendus à la release.
+- [Cosatal](https://github.com/Cosatal) — mystery box weapons: one image per box weapon, 12 instead of 8, so the shown weapon matches the weapon you get ([#1](https://github.com/ssyst3mfr/leonida-undead/pull/1)); the images of the 4 new weapons and the release checks ([#2](https://github.com/ssyst3mfr/leonida-undead/pull/2)); the real weapon models rendered on your PC from your own game, `outils\vrais-modeles.bat` ([#3](https://github.com/ssyst3mfr/leonida-undead/pull/3)). / armes de la boîte mystère : une image par arme, 12 au lieu de 8, l'arme affichée correspond à l'arme reçue (#1) ; les images des 4 nouvelles armes et les contrôles de release (#2) ; les vrais modèles des armes rendus sur ton PC depuis ton propre jeu (#3).
 
 **Techniques and references / Techniques et références**
 
