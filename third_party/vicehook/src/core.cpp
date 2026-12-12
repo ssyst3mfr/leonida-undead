@@ -566,6 +566,9 @@ size_t loadPlugins() {
         GetModuleInformation(GetCurrentProcess(), m, &mi, sizeof(mi));
         auto lo = reinterpret_cast<uintptr_t>(mi.lpBaseOfDll);
         g_plugins.push_back({m, lo, lo + mi.SizeOfImage});
+        // Optional startup work outside the loader lock, before the next game tick.
+        auto loaded = reinterpret_cast<void (*)()>(GetProcAddress(m, "ViceHookOnLoad"));
+        if (loaded) loaded();
         vhLog("plugin %s loaded", name);
     } while (FindNextFileW(h, &fd));
     FindClose(h);

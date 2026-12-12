@@ -12,6 +12,8 @@ Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following
 
 ## Changes to ViceHook in this repository
 
+`third_party/vicehook/src/core.cpp` calls the optional `ViceHookOnLoad` export after loading a plugin, outside the Windows loader lock.
+
 `third_party/vicehook/src/overlay.cpp` and `sdk/inc/main.h` add:
 
 - `drawImageAdd(texture, x, y, w, h, tint)`: additive, tinted image drawing (light layers of the mystery box), blended on the CPU into the overlay picture;

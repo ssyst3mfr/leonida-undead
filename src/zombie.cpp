@@ -22,6 +22,7 @@
 #undef small  // rpcndr.h (tire par xaudio2.h) definit small comme char
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdarg>
@@ -2300,14 +2301,19 @@ std::vector<int> boxTextures() {
     add(g_btex.wep, kBoxModels), add(g_btex.lum, kBoxModels), add(g_btex.grain, 4);
     return v;
 }
+void registerBoxWeapons() {
+    for (int k = 0; k < kBoxModels; ++k) {
+        g_btex.wep[k] = createTexture(fmt("ZombieMode\\boite\\arme_%s.png", kBoxModel[k]).c_str());
+        g_btex.lum[k] = createTexture(fmt("ZombieMode\\boite\\arme_%s_lum.png", kBoxModel[k]).c_str());
+    }
+}
 void loadBoxTextures() {
     if (!g_btex.made) {
         g_btex.made = true;
         auto tex = [](const std::string& f) { return createTexture(("ZombieMode\\boite\\" + f).c_str()); };
         for (int k = 0; k < kBoxFrames; ++k) g_btex.base[k] = tex(fmt("base_%02d.png", k)), g_btex.light[k] = tex(fmt("light_%02d.png", k));
         for (int k = 0; k < kBoxLoop; ++k) g_btex.loop[k] = tex(fmt("light_loop%02d.png", k));
-        for (int k = 0; k < kBoxModels; ++k)
-            g_btex.wep[k] = tex(fmt("arme_%s.png", kBoxModel[k])), g_btex.lum[k] = tex(fmt("arme_%s_lum.png", kBoxModel[k]));
+        registerBoxWeapons();
         for (int k = 0; k < 4; ++k) g_btex.grain[k] = tex(fmt("grain_%d.png", k));
         int missing = 0;
         for (int id : boxTextures()) missing += id < 0;
@@ -2322,6 +2328,46 @@ void loadBoxTextures() {
 void releaseBoxTextures() {
     if (g_btex.ok)
         for (int id : boxTextures()) releaseTexture(id);
+}
+
+// Vrais modeles des armes : tant qu'une image d'arme est encore en blocs (sans le marqueur de render.js --models),
+// ZombieMode\outils\vrais-modeles.ps1 part en arriere-plan au demarrage (priorite basse, sans fenetre). Il lit les
+// modeles dans le jeu du joueur et remplace les images avant la prochaine ouverture.
+std::atomic<HANDLE> g_renderProcess{nullptr};
+bool hasModelTag(const std::wstring& png) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, png.c_str(), L"rb") != 0 || !f) return false;
+    std::string s(256, '\0');  // le tEXt est juste apres l'en-tete PNG (writePng de render.js)
+    s.resize(fread(s.data(), 1, s.size(), f));
+    fclose(f);
+    return s.find("leonida-undead:user-model") != std::string::npos;
+}
+void refreshBoxWeapons() {
+    HANDLE process = g_renderProcess.load();
+    if (!process || g_boxActive || WaitForSingleObject(process, 0) != WAIT_OBJECT_0) return;
+    g_renderProcess.store(nullptr);
+    DWORD code = 1;
+    GetExitCodeProcess(process, &code);
+    FILETIME start{}, end{}, unused{}, kernel{}, user{};
+    if (GetProcessTimes(GetCurrentProcess(), &start, &unused, &kernel, &user) &&
+        GetProcessTimes(process, &unused, &end, &kernel, &user)) {
+        auto ticks = [](FILETIME t) { return (uint64_t(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+        logf("vrais modeles : fin du rendu %.1f s apres le demarrage du processus (code %lu)",
+             double(ticks(end) - ticks(start)) / 1e7, code);
+    }
+    CloseHandle(process);
+    if (code != 0) {
+        logf("vrais modeles : echec du rendu (code %lu), images conservees", code);
+        return;
+    }
+    if (running() && g_btex.ok) {
+        // ViceHook libere les anciens identifiants en differe. Ne pas reutiliser leur cache.
+        for (int id : g_btex.wep) releaseTexture(id);
+        for (int id : g_btex.lum) releaseTexture(id);
+        registerBoxWeapons();
+        preloadTextures(g_btex.wep, kBoxModels);
+        preloadTextures(g_btex.lum, kBoxModels);
+    }
 }
 double nowMs() {  // horloge fine pour l'animation (GetTickCount64 avance par pas de 16 ms)
     static LARGE_INTEGER f{};
@@ -2346,6 +2392,7 @@ void openBox() {
         notify(fmt(T("Bo\xC3\xAEte myst\xC3\xA8re : il te manque %s.", "Mystery box: you are %s short."), money(kBoxPrice - g_money).c_str()));
         return;
     }
+    refreshBoxWeapons();
     g_money -= kBoxPrice;
     g_boxNextRound = std::max(1, g_round) + 5;
     // Tirage pondere par rarete ; une arme deja possedee est retiree une fois (elle reste possible)
@@ -3104,7 +3151,7 @@ void gameOver(const char*) {
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
 // Au demarrage, si ces images sont encore les blocs, il lance ZombieMode\outils\vrais-modeles.ps1 -Auto en
 // arriere-plan : sans fenetre, en priorite basse et sur 2 coeurs, il rend les 12 armes depuis le jeu installe du
-// joueur (SixNG + render.js --models). Les nouvelles images sont chargees au lancement suivant. Apres 3 echecs
+// joueur (SixNG + render.js --models). Les nouvelles images sont chargees avant la prochaine ouverture. Apres 3 echecs
 // (vrais-modeles.etat), il ne reessaie plus ; journal dans ZombieMode\outils\vrais-modeles.log.
 // ---------------------------------------------------------------------------------------------------------------
 namespace realmodels {
@@ -3128,9 +3175,9 @@ void start() {
     const std::wstring ps1 = tools + L"vrais-modeles.ps1";
     if (GetFileAttributesW(ps1.c_str()) == INVALID_FILE_ATTRIBUTES) return;
     int real = 0;
-    for (int k = 0; k < kBoxModels; ++k) {
-        const std::string name = std::string("arme_") + kBoxModel[k] + ".png";
-        real += readAll(box + std::wstring(name.begin(), name.end())).find("leonida-undead:user-model") != std::string::npos;
+    for (const char* n : kBoxModel) {
+        const auto base = box + L"arme_" + std::wstring(n, n + strlen(n));
+        real += hasModelTag(base + L".png") && hasModelTag(base + L"_lum.png");
     }
     if (real == kBoxModels) {
         logf("vrais modeles : les %d armes de la boite sont deja les vraies", real);
@@ -3161,8 +3208,8 @@ void start() {
         return;
     }
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan (vraies armes au prochain lancement, "
+    g_renderProcess.store(pi.hProcess);
+    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan ("
          "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels);
 }
 
@@ -3170,10 +3217,10 @@ void start() {
 
 void mainFiber() {
     logf("fibre principale demarree (ViceHook %06X, jeu %u)", getHookVersion(), getGameVersion());
-    realmodels::start();
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
     bool sweepDue = false;
     while (true) {
+        refreshBoxWeapons();
         handleKeys();
         const uint64_t t = now();
         if (running()) {
@@ -3288,6 +3335,8 @@ void workerFiber() {
 
 }  // namespace
 
+extern "C" __declspec(dllexport) void ViceHookOnLoad() { realmodels::start(); }
+
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) {
         g_module = module;
@@ -3305,6 +3354,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         scriptRegister(module, workerFiber);
         keyboardHandlerRegister(onKey);
     } else if (reason == DLL_PROCESS_DETACH) {
+        if (HANDLE process = g_renderProcess.exchange(nullptr)) CloseHandle(process);
         temper::unlock();  // rechargement du mod (Inser) en pleine partie : rendre le profil
         keyboardHandlerUnregister(onKey);
         scriptUnregister(module);

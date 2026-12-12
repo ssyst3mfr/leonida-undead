@@ -3,7 +3,9 @@
 import os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_release import USER_MODEL_TAG, box_models, check_boite, user_model_images
+from make_release import USER_MODEL_TAG, box_models, check_boite, user_model_images, stage_box
+from unittest.mock import patch
+import shutil
 
 
 def put(d, f, data=b'\x89PNG plain'):
@@ -50,4 +52,18 @@ with tempfile.TemporaryDirectory() as d:
             err = check_boite(d)
             assert err and err.endswith(os.path.join('lien', 'gun.obj')), err
             os.remove(os.path.join(d, 'lien')) if os.name != 'nt' else os.rmdir(os.path.join(d, 'lien'))
+    # Simule un rendu qui se termine entre la validation et la copie.
+    copy = shutil.copytree
+    def race(src, dst, *args, **kwargs):
+        if src == d:
+            put(src, 'arme_pm.png', USER_MODEL_TAG)
+        return copy(src, dst, *args, **kwargs)
+
+    with tempfile.TemporaryDirectory() as out, patch('shutil.copytree', race):
+        try:
+            stage_box(d, os.path.join(out, 'boite'))
+        except SystemExit as exc:
+            assert 'arme_pm.png' in str(exc)
+        else:
+            raise AssertionError('Tagged image accepted during staging')
 print('OK')
