@@ -65,7 +65,7 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.2.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v1.3.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist). Replace `ViceHook.dll` if asked: this build adds what the mystery box needs.
@@ -267,7 +267,7 @@ Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.2.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v1.3.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas). Si Windows demande de remplacer `ViceHook.dll`, accepte : cette version ajoute ce
