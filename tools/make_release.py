@@ -2,7 +2,7 @@
 # Usage : py tools\make_release.py <dossier mods> <version>      ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
-import hashlib, os, shutil, sys, zipfile
+import hashlib, os, re, shutil, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_MODEL_TAG = b'leonida-undead:user-model'  # marqueur PNG ecrit par tools\box-render\render.js --models
@@ -15,12 +15,49 @@ OUR_SOUNDS = {
 def user_model_images(folder):
     """PNG marques par render.js --models, sous-dossiers compris (copytree les emballe aussi)."""
     out = []
-    for base, _, files in os.walk(folder):
+    for base, _, files in os.walk(folder, followlinks=True):  # comme copytree, qui suit les liens
         for f in files:
             p = os.path.join(base, f)
             if f.lower().endswith('.png') and USER_MODEL_TAG in open(p, 'rb').read():
                 out.append(os.path.relpath(p, folder))
     return sorted(out)
+
+
+MODEL_EXTS = ('.obj', '.mtl', '.gltf', '.glb')  # maillages 3D ; le <nom>.json d'un maillage est refuse a part
+
+
+def box_models():
+    """kBoxModel de src/zombie.cpp, lu avec la meme regex que tools/box-render/test/weapons-test.js."""
+    with open(os.path.join(ROOT, 'src', 'zombie.cpp'), encoding='utf8') as f:
+        cpp = f.read()
+    return re.findall(r'"([^"]+)"', re.search(r'kBoxModel\[\] = \{([^}]*)\}', cpp).group(1))
+
+
+def missing_weapon_images(folder):
+    """Images d'armes absentes : loadBoxTextures (src/zombie.cpp) coupe toute l'animation s'il en manque une."""
+    return [f for n in box_models() for f in ('arme_%s.png' % n, 'arme_%s_lum.png' % n)
+            if not os.path.isfile(os.path.join(folder, f))]
+
+
+def model_files(folder):
+    """Modeles 3D et leur <nom>.json dans boite/, sous-dossiers compris (scene.json de render.js reste permis)."""
+    cfgs = {n + '.json' for n in box_models()}
+    return sorted(os.path.relpath(os.path.join(b, f), folder) for b, _, fs in os.walk(folder, followlinks=True)
+                  for f in fs if f.lower().endswith(MODEL_EXTS) or f.lower() in cfgs)
+
+
+def check_boite(boite):
+    """Message d'erreur si boite/ ne peut pas partir en release, sinon None."""
+    tagged = user_model_images(boite)
+    if tagged:
+        return 'images rendues avec des modeles du jeu (render.js --models), refaites-les sans --models : ' + ', '.join(tagged)
+    models = model_files(boite)
+    if models:
+        return 'fichiers de modeles 3D dans boite/, a retirer : ' + ', '.join(models)
+    missing = missing_weapon_images(boite)
+    if missing:
+        return "images d'armes manquantes (render.js --weapons, sans --models) : " + ', '.join(missing)
+    return None
 
 
 def main():
@@ -36,10 +73,10 @@ def main():
     shutil.copy2(os.path.join(ROOT, 'dist', 'ZombieMode.ini'), dst)
     shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
     boite = os.path.join(mods, 'ZombieMode', 'boite')
-    # rendus faits avec les modeles du jeu de l'utilisateur (render.js --models) : jamais dans la release
-    tagged = user_model_images(boite)
-    if tagged:
-        sys.exit('images rendues avec des modeles du jeu (render.js --models), refaites-les sans --models : ' + ', '.join(tagged))
+    # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
+    err = check_boite(boite)
+    if err:
+        sys.exit(err)
     shutil.copytree(boite, os.path.join(dst, 'ZombieMode', 'boite'))
     kept, left = [], []
     for f in sorted(os.listdir(os.path.join(mods, 'ZombieMode', 'sons'))):

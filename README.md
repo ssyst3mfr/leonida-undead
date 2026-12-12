@@ -192,6 +192,8 @@ them.
 3. Copy `assets\boite-models\arme_*.png` into your game's `mods\ZombieMode\boite\` (keep a copy of the originals).
 
 Loader test: `node tools\box-render\test\mesh-test.js` (makes its own small OBJ, no game file).
+`make_release.py` also refuses a `boite\` folder that holds a model (`.obj`, `.mtl`, `.gltf`, `.glb`, `<name>.json`)
+or lacks any `arme_<name>.png` / `arme_<name>_lum.png`.
 
 Sounds: `py tools\make_sounds.py <folder>` (and the two other `make_*_sounds.py`). Page images:
 `py tools\make_readme_images.py`. Release zip: `py tools\make_release.py <installed mods folder> <version>`.
@@ -353,8 +355,14 @@ git, et `make_release.py` / `make_readme_images.py` refusent ces images).
    le fait, par exemple `sixng weapon w_pi_klose_01 --game <dossier du jeu> -o assets\game-models\pistolet.obj`
    (`sixng weapon --list` donne les noms). Aucun autre outil n'a été testé.
 2. Rendu : `node tools\box-render\render.js assets\boite-models --w 960 --h 540 --weapons --models assets\game-models`.
-   Le modèle est cadré automatiquement ; un fichier absent ou illisible redonne l'arme en primitives.
+   Le modèle est cadré automatiquement ; un fichier absent ou illisible redonne l'arme en primitives. Un fichier
+   `<nom>.json` facultatif, posé à côté de l'OBJ, règle le cadrage et les matériaux :
+   `{ "rot": [rx, ry, rz], "len": 0.45, "auto": false, "mat": { "<regex usemtl>": "metal|poly|wood|olive" } }`.
 3. Copie `assets\boite-models\arme_*.png` dans `mods\ZombieMode\boite\` de ton jeu (garde les originaux).
+
+Test du chargeur : `node tools\box-render\test\mesh-test.js` (il crée son propre petit OBJ, aucun fichier du jeu).
+`make_release.py` refuse aussi un dossier `boite\` qui contient un modèle (`.obj`, `.mtl`, `.gltf`, `.glb`,
+`<nom>.json`) ou auquel il manque une image `arme_<nom>.png` / `arme_<nom>_lum.png`.
 
 ---
 

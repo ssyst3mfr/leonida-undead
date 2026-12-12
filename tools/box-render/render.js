@@ -753,6 +753,7 @@ if (!isMainThread) {
     if (job.cmd === 'grid') {
       for (;;) { const iz = Atomics.add(CNT, 0, 1); if (iz >= GR.n) break; gridSlice(iz); }
     } else if (job.cmd === 'weapon') {
+      // pas de repli SDF ici : une image melangeant maillage et SDF serait publiee marquee ; l'erreur arrete runAll
       MESH = job.model ? loadMesh(job.model, WLIST[job.weapon].name) : null;
       WEAPON = MESH ? -1 : job.weapon;  // maillage : la scene seule pour map(), l'arme par le BVH
       for (;;) {
@@ -839,6 +840,7 @@ if (!isMainThread) {
         }
       }
     }
+    if (job.cmd === 'weapon') { MESHES.clear(); MESH = null; }  // chaque worker a son propre cache
     parentPort.postMessage('ok');
   });
   return;
@@ -860,7 +862,13 @@ const S0 = new Float32Array(buf.s0), S1 = new Float32Array(buf.s1), V = new Floa
 const CNT = new Int32Array(buf.cnt);
 const NW = Math.max(1, os.cpus().length - 1);
 const workers = Array.from({ length: NW }, () => new Worker(__filename, { workerData: { W, H, buf } }));
-const runAll = job => Promise.all(workers.map(w => new Promise(res => { w.once('message', res); w.postMessage(job); })));
+// un worker qui plante ou sort rejette la promesse (sinon on l'attendrait sans fin)
+const runAll = job => Promise.all(workers.map(w => new Promise((res, rej) => {
+  const done = () => { w.off('message', ok); w.off('error', fail); w.off('exit', fail); };
+  const ok = m => { done(); res(m); };
+  const fail = e => { done(); rej(e instanceof Error ? e : new Error(`worker sorti (code ${e})`)); };
+  w.on('message', ok); w.on('error', fail); w.on('exit', fail); w.postMessage(job);
+})));
 
 // --- composition
 const E0 = 1.7, E1 = 0.3, VOL1 = 42, HAZE0 = 0.12;
@@ -1067,4 +1075,4 @@ async function frame(job, name, test) {
       await frame({ angle: MAXA, T: 2.4, loop: j / NL, open: 1, base: false, newGrid: j === 0 }, 'loop' + String(j).padStart(2, '0'));
   }
   for (const w of workers) w.terminate();
-})();
+})().catch(e => { console.error('rendu interrompu :', e.message); for (const w of workers) w.terminate(); process.exitCode = 1; });
