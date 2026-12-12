@@ -372,10 +372,14 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 | [VODKA](https://github.com/skuza-oss/vodka) | skuza | — | The runtime this mod is made and tested on |
 | [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) · larp (LarpCity) | their authors | — | Runtimes ViceHook targets |
 
+**Contributors / Contributeurs**
+
+- [Cosatal](https://github.com/Cosatal) — mystery box: one image per box weapon (12 instead of 8, the shown weapon now matches the weapon you get), local rendering from your own game copy (`render.js --models`) and the release guard for those renders ([#1](https://github.com/ssyst3mfr/leonida-undead/pull/1)). / boîte mystère : une image par arme (12 au lieu de 8, l'arme affichée correspond enfin à l'arme reçue), rendu local depuis sa propre copie du jeu (`render.js --models`) et blocage de ces rendus à la release.
+
 **Techniques and references / Techniques et références**
 
 - 3D mystery box: signed distance functions, smooth unions and fractal noise from [Inigo Quilez's articles](https://iquilezles.org/articles/);
-  Henyey–Greenstein phase function for the light in the fog; [ACES filmic curve fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) by Krzysztof Narkowicz.
+  Henyey–Greenstein phase function for the light in the fog; Möller–Trumbore ray–triangle test with a BVH for local weapon models; [ACES filmic curve fit](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/) by Krzysztof Narkowicz.
 - Synthesised sounds: Schroeder reverberator (M. R. Schroeder, 1962), band-pass filter from Robert Bristow-Johnson's *Audio EQ Cookbook*.
 - Microsoft Direct2D, DirectWrite, WIC, XAudio2, X3DAudio, Media Foundation · Node.js · Python, NumPy, Pillow.
 - Fonts: Bahnschrift, Georgia, Impact, Segoe UI (Windows system fonts, not redistributed).
