@@ -171,6 +171,25 @@ node tools\box-render\render.js assets\boite --w 960 --h 540 --weapons
 node tools\box-render\render.js assets\boite --grain
 ```
 
+**Real weapon models (local only).** By default the weapons in the box are built from a few primitives. You can
+render them from real meshes exported from your own copy of the game instead. These meshes, and every image rendered
+from them, stay on your machine: never commit, share or ship them. `assets/game-models/` and `assets/boite-models/`
+are git-ignored, the renderer tags such images, and `tools\make_release.py` / `tools\make_readme_images.py` refuse
+them.
+
+1. Export one Wavefront OBJ per weapon (Y-up, any unit, `.mtl` optional) into `assets\game-models\`, named after
+   the box weapons: `pistolet`, `revolver`, `pm`, `pompe`, `assaut`, `precision`, `mitrailleuse`, `roquettes`
+   (`pistolet.obj`…). The SixNG extractor (GPL-3.0, reads your own install) can do it, for example
+   `sixng weapon w_pi_klose_01 --game <game folder> -o assets\game-models\pistolet.obj`; `sixng weapon --list`
+   lists the weapon names. No other tool was tested.
+2. Render: `node tools\box-render\render.js assets\boite-models --w 960 --h 540 --weapons --models assets\game-models`.
+   Each model is centred, scaled and turned from its bounding box (longest axis = barrel). A missing or unreadable
+   file falls back to the primitive weapon. Optional `<name>.json` beside the OBJ:
+   `{ "rot": [rx, ry, rz], "len": 0.45, "auto": false, "mat": { "<usemtl regex>": "metal|poly|wood|olive" } }`.
+3. Copy `assets\boite-models\arme_*.png` into your game's `mods\ZombieMode\boite\` (keep a copy of the originals).
+
+Loader test: `node tools\box-render\test\mesh-test.js` (makes its own small OBJ, no game file).
+
 Sounds: `py tools\make_sounds.py <folder>` (and the two other `make_*_sounds.py`). Page images:
 `py tools\make_readme_images.py`. Release zip: `py tools\make_release.py <installed mods folder> <version>`.
 
@@ -318,6 +337,19 @@ Tous les sons sont dans `mods\ZombieMode\sons\`. Pour en remplacer un, mets-y un
 
 Il faut Visual Studio 2022 Build Tools (C++). Lance `build.bat` : il produit `build\ViceHook.dll` et
 `build\ZombieMode.asi`. Les images de la boîte se refont avec `tools\box-render\render.js` (voir la section anglaise).
+
+**Vrais modèles d'armes (en local seulement).** Les armes de la boîte peuvent être rendues à partir des maillages
+de ta propre copie du jeu. Ces maillages et les images faites avec restent sur ta machine : ne les commite pas, ne
+les partage pas, ne les mets pas dans une release (`assets/game-models/` et `assets/boite-models/` sont ignorés par
+git, et `make_release.py` / `make_readme_images.py` refusent ces images).
+
+1. Exporte un OBJ par arme (Y vers le haut) dans `assets\game-models\` : `pistolet.obj`, `revolver.obj`, `pm.obj`,
+   `pompe.obj`, `assaut.obj`, `precision.obj`, `mitrailleuse.obj`, `roquettes.obj`. L'extracteur SixNG (GPL-3.0)
+   le fait, par exemple `sixng weapon w_pi_klose_01 --game <dossier du jeu> -o assets\game-models\pistolet.obj`
+   (`sixng weapon --list` donne les noms). Aucun autre outil n'a été testé.
+2. Rendu : `node tools\box-render\render.js assets\boite-models --w 960 --h 540 --weapons --models assets\game-models`.
+   Le modèle est cadré automatiquement ; un fichier absent ou illisible redonne l'arme en primitives.
+3. Copie `assets\boite-models\arme_*.png` dans `mods\ZombieMode\boite\` de ton jeu (garde les originaux).
 
 ---
 

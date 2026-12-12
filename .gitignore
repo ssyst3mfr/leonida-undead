@@ -13,3 +13,6 @@ assets/boite/
 release/
 node_modules/
 __pycache__/
+# modeles 3D tires de la copie du jeu de l'utilisateur (render.js --models) : jamais commites ni publies
+assets/game-models/
+assets/boite-models/
