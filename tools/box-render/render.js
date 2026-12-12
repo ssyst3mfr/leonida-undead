@@ -173,12 +173,23 @@ const WLIST = [
     U(box(x + 0.05, y - 0.055, z - 0.03, 0.03, 0.02, 0.008) - 0.002, MET);
   } },
 ];
+// Une image par arme de la boite, dans l'ordre de kBoxModel (src\zombie.cpp) : les 4 dernieres reprennent la
+// silhouette SDF de leur famille. sixng : le modele du jeu attendu dans <nom>.obj (verifie sur l'en-tete de l'OBJ).
+const like = n => WLIST.find(w => w.name === n);
+WLIST.push({ ...like('pistolet'), name: 'pistolet_es9' }, { ...like('pm'), name: 'akulus' },
+  { ...like('assaut'), name: 'assaut_kz59' }, { ...like('precision'), name: 'precision_m306' });
+const SIXNG = {
+  pistolet: 'w_pi_klose_01', revolver: 'w_rv_wortham_01', pm: 'w_smg_vomfeuer_01', pompe: 'w_sg_girardi_01',
+  assaut: 'w_ar_duke_01', precision: 'w_sr_fairview_01', mitrailleuse: 'w_mg_adb_01', roquettes: 'w_lr_hauners_01',
+  pistolet_es9: 'w_pi_girardi_01', akulus: 'w_pi_scorpio_01', assaut_kz59: 'w_ar_kozlov_01', precision_m306: 'w_tr_hillinger_01',
+};
 
 // ---------------------------------------------------------------- maillages (--models <dossier> : <nom>.obj par arme)
 // Les modeles viennent de la copie du jeu de l'utilisateur et restent chez lui : rien n'est livre avec le depot.
 // <nom>.json facultatif a cote : { "rot": [rx, ry, rz] (degres, apres l'alignement auto), "auto": false (pas
 // d'alignement), "len": 1.0 (longueur en m), "mat": { "<usemtl>": "metal"|"poly"|"wood"|"olive", "default": ... } }.
-const WLEN = { pistolet: 0.45, revolver: 0.5, pm: 0.7, pompe: 1.05, assaut: 1.1, precision: 1.2, mitrailleuse: 1.15, roquettes: 1.1 };
+const WLEN = { pistolet: 0.45, revolver: 0.5, pm: 0.7, pompe: 1.05, assaut: 1.1, precision: 1.2, mitrailleuse: 1.15, roquettes: 1.1,
+  pistolet_es9: 0.45, akulus: 0.45, assaut_kz59: 1.1, precision_m306: 1.2 };
 const MATNAME = { metal: MET, poly: POLY, wood: WOOD, olive: OLIVE };
 function parseObj(text) {
   const P = [], N = [], tri = [], tn = [], tm = [], mats = [''], mid = new Map([['', 0]]);
@@ -835,6 +846,7 @@ if (!isMainThread) {
 
 // ---------------------------------------------------------------- programme principal
 const args = process.argv.slice(2);
+if (args[0] === '--list-weapons') { console.log(JSON.stringify(WLIST.map(w => [w.name, SIXNG[w.name]]))); process.exit(0); }  // tools\box-render\test\weapons-test.js
 const OUT = args[0];
 const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null; };
 W = +(opt('--w') || 1280); H = +(opt('--h') || 720);
@@ -993,6 +1005,9 @@ function modelFor(name) {  // <dossier --models>/<nom>.obj s'il existe et se lit
   if (!dir) return null;
   const f = path.resolve(dir, name + '.obj');
   if (!fs.existsSync(f)) { console.log(`arme ${name} : pas de ${f}, arme SDF`); return null; }
+  // un OBJ exporte par SixNG nomme son modele : refuse celui d'une autre arme (image != arme recue)
+  const from = /^# SixNG Wavefront OBJ for (\S+)/.exec(fs.readFileSync(f, 'utf8').slice(0, 200));
+  if (from && from[1] !== SIXNG[name]) { console.log(`arme ${name} : ${f} est ${from[1]}, attendu ${SIXNG[name]}, arme SDF`); return null; }
   try { loadMesh(f, name); return f; } catch (e) { console.log(`arme ${name} : ${f} illisible (${e.message}), arme SDF`); return null; }
 }
 async function weapon(k, angle) {

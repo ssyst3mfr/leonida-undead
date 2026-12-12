@@ -178,8 +178,11 @@ are git-ignored, the renderer tags such images, and `tools\make_release.py` / `t
 them.
 
 1. Export one Wavefront OBJ per weapon (Y-up, any unit, `.mtl` optional) into `assets\game-models\`, named after
-   the box weapons: `pistolet`, `revolver`, `pm`, `pompe`, `assaut`, `precision`, `mitrailleuse`, `roquettes`
-   (`pistolet.obj`…). The SixNG extractor (GPL-3.0, reads your own install) can do it, for example
+   the box weapons (one per weapon the box can give): `pistolet`, `revolver`, `pm`, `pompe`, `assaut`, `precision`,
+   `mitrailleuse`, `roquettes`, `pistolet_es9`, `akulus`, `assaut_kz59`, `precision_m306` (`pistolet.obj`…). The game
+   model each file must hold is in `SIXNG` in `render.js`; `node tools\box-render\test\weapons-test.js assets\game-models`
+   checks the box table, the image names and the exported models agree. The SixNG extractor (GPL-3.0, reads your own install) can do it,
+   for example
    `sixng weapon w_pi_klose_01 --game <game folder> -o assets\game-models\pistolet.obj`; `sixng weapon --list`
    lists the weapon names. No other tool was tested.
 2. Render: `node tools\box-render\render.js assets\boite-models --w 960 --h 540 --weapons --models assets\game-models`.
@@ -344,7 +347,9 @@ les partage pas, ne les mets pas dans une release (`assets/game-models/` et `ass
 git, et `make_release.py` / `make_readme_images.py` refusent ces images).
 
 1. Exporte un OBJ par arme (Y vers le haut) dans `assets\game-models\` : `pistolet.obj`, `revolver.obj`, `pm.obj`,
-   `pompe.obj`, `assaut.obj`, `precision.obj`, `mitrailleuse.obj`, `roquettes.obj`. L'extracteur SixNG (GPL-3.0)
+   `pompe.obj`, `assaut.obj`, `precision.obj`, `mitrailleuse.obj`, `roquettes.obj`, `pistolet_es9.obj`, `akulus.obj`,
+   `assaut_kz59.obj`, `precision_m306.obj` (modèle attendu : `SIXNG` dans `render.js`, contrôle :
+   `node tools\box-render\test\weapons-test.js assets\game-models`). L'extracteur SixNG (GPL-3.0)
    le fait, par exemple `sixng weapon w_pi_klose_01 --game <dossier du jeu> -o assets\game-models\pistolet.obj`
    (`sixng weapon --list` donne les noms). Aucun autre outil n'a été testé.
 2. Rendu : `node tools\box-render\render.js assets\boite-models --w 960 --h 540 --weapons --models assets\game-models`.
