@@ -2,7 +2,7 @@
 // Test du chargeur de maillages : ecrit un petit OBJ (canon + poignee, cree ici, aucun fichier du jeu), rend
 // l'arme "pistolet" avec --models en petite taille, et verifie la sortie.
 // Usage : node tools\box-render\test\mesh-test.js [dossier de sortie]
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path'), zlib = require('zlib'), assert = require('assert');
 
 const out = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-test-'));
@@ -62,4 +62,20 @@ assert.ok(x1 - x0 > 1.5 * (y1 - y0), 'axe long horizontal (cadrage auto)');
 assert.ok(x0 > 0 && x1 < a.w - 1 && y0 > 0 && y1 < a.h - 1, 'arme entiere dans l\'image');
 assert.ok(tagged('arme_pistolet.png') && tagged('arme_pistolet_lum.png'), 'rendu du maillage marque');
 assert.ok(!tagged('arme_revolver.png') && !tagged('arme_revolver_lum.png'), 'repli SDF non marque');
+
+// un worker qui plante (ici : l'OBJ illisible dans les workers seulement, via -r herite par les workers) doit
+// arreter le rendu avec le code 1, sans image a moitie SDF, au lieu de bloquer runAll
+const crash = path.join(out, 'crash-worker.js');
+fs.writeFileSync(crash, `if (!require('worker_threads').isMainThread) {
+  const fs = require('fs'), read = fs.readFileSync;
+  fs.readFileSync = (f, ...a) => { if (String(f).endsWith('.obj')) throw new Error('plantage de test'); return read(f, ...a); };
+}\n`);
+const crashOut = path.join(out, 'crash');
+const r = spawnSync(process.execPath, ['-r', crash, path.join(__dirname, '..', 'render.js'), crashOut, '--w', '320', '--h', '180',
+  '--weapons', '--only', 'pistolet', '--models', models], { encoding: 'utf8', timeout: 300000 });
+assert.ok(!r.error, 'le rendu ne doit pas bloquer : ' + (r.error && r.error.message));
+assert.strictEqual(r.status, 1, 'code de sortie apres un plantage de worker\n' + r.stdout + r.stderr);
+assert.match(r.stderr, /rendu interrompu : plantage de test/);
+assert.ok(!fs.existsSync(path.join(crashOut, 'arme_pistolet.png')), 'aucune image apres un plantage');
+console.log('plantage de worker : code 1, ' + r.stderr.trim());
 console.log('OK', out);

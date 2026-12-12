@@ -753,7 +753,8 @@ if (!isMainThread) {
     if (job.cmd === 'grid') {
       for (;;) { const iz = Atomics.add(CNT, 0, 1); if (iz >= GR.n) break; gridSlice(iz); }
     } else if (job.cmd === 'weapon') {
-      try { MESH = job.model ? loadMesh(job.model, WLIST[job.weapon].name) : null; } catch (e) { MESH = null; console.log(`arme ${WLIST[job.weapon].name} : maillage illisible dans un worker (${e.message}), arme SDF`); }
+      // pas de repli SDF ici : une image melangeant maillage et SDF serait publiee marquee ; l'erreur arrete runAll
+      MESH = job.model ? loadMesh(job.model, WLIST[job.weapon].name) : null;
       WEAPON = MESH ? -1 : job.weapon;  // maillage : la scene seule pour map(), l'arme par le BVH
       for (;;) {
         const row = Atomics.add(CNT, 1, 1); if (row >= H) break;

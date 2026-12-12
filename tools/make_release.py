@@ -15,7 +15,7 @@ OUR_SOUNDS = {
 def user_model_images(folder):
     """PNG marques par render.js --models, sous-dossiers compris (copytree les emballe aussi)."""
     out = []
-    for base, _, files in os.walk(folder):
+    for base, _, files in os.walk(folder, followlinks=True):  # comme copytree, qui suit les liens
         for f in files:
             p = os.path.join(base, f)
             if f.lower().endswith('.png') and USER_MODEL_TAG in open(p, 'rb').read():
@@ -42,7 +42,7 @@ def missing_weapon_images(folder):
 def model_files(folder):
     """Modeles 3D et leur <nom>.json dans boite/, sous-dossiers compris (scene.json de render.js reste permis)."""
     cfgs = {n + '.json' for n in box_models()}
-    return sorted(os.path.relpath(os.path.join(b, f), folder) for b, _, fs in os.walk(folder)
+    return sorted(os.path.relpath(os.path.join(b, f), folder) for b, _, fs in os.walk(folder, followlinks=True)
                   for f in fs if f.lower().endswith(MODEL_EXTS) or f.lower() in cfgs)
 
 
