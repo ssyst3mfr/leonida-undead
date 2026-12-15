@@ -161,6 +161,44 @@ HMODULE g_module = nullptr;
 std::wstring g_dir;
 FILE* g_log = nullptr;
 
+// Fonctions de ViceHook que tous les ViceHook.dll n'ont pas (le pont ViceHook de VISE n'a ni polices, ni ajout de
+// lumiere, ni prechargement) : cherchees a l'execution, sinon un equivalent. Le meme .asi marche ainsi sous le
+// ViceHook livre avec le mod et sous VISE.
+namespace vhopt {
+using DrawTextFontFn = void (*)(const char*, float, float, float, uint32_t, int, int);
+using DrawImageAddFn = void (*)(int, float, float, float, float, uint32_t);
+using PreloadFn = void (*)(const int*, int);
+using ReleaseFn = void (*)(int);
+DrawTextFontFn textFont = nullptr;
+DrawImageAddFn imageAdd = nullptr;
+PreloadFn preload = nullptr;
+ReleaseFn release = nullptr;
+void bind() {
+    HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
+    if (!vh) return;
+    textFont = reinterpret_cast<DrawTextFontFn>(GetProcAddress(vh, "drawTextFont"));
+    imageAdd = reinterpret_cast<DrawImageAddFn>(GetProcAddress(vh, "drawImageAdd"));
+    preload = reinterpret_cast<PreloadFn>(GetProcAddress(vh, "preloadTextures"));
+    release = reinterpret_cast<ReleaseFn>(GetProcAddress(vh, "releaseTexture"));
+}
+}  // namespace vhopt
+
+void drawTextF(const char* s, float x, float y, float size, uint32_t c, int align, int font) {
+    if (vhopt::textFont) vhopt::textFont(s, x, y, size, c, align, font);
+    else drawText(s, x, y, size, c, align);
+}
+// sans ajout de lumiere : l'image posee par-dessus, d'autant plus opaque que la teinte est forte (128 = telle quelle)
+void drawImageGlow(int tex, float x, float y, float w, float h, uint32_t tint) {
+    if (vhopt::imageAdd) vhopt::imageAdd(tex, x, y, w, h, tint);
+    else drawImage(tex, x, y, w, h, std::min(1.f, float(tint & 0xFF) / 128.f));
+}
+void preloadTex(const int* ids, int n) {
+    if (vhopt::preload) vhopt::preload(ids, n);
+}
+void releaseTex(int id) {
+    if (vhopt::release) vhopt::release(id);
+}
+
 void logf(const char* f, ...) {
     if (!g_log) return;
     SYSTEMTIME t;
@@ -2322,12 +2360,12 @@ void loadBoxTextures() {
     }
     if (g_btex.ok) {
         const std::vector<int> ids = boxTextures();
-        preloadTextures(ids.data(), int(ids.size()));
+        preloadTex(ids.data(), int(ids.size()));
     }
 }
 void releaseBoxTextures() {
     if (g_btex.ok)
-        for (int id : boxTextures()) releaseTexture(id);
+        for (int id : boxTextures()) releaseTex(id);
 }
 
 // Vrais modeles des armes : tant qu'une image d'arme est encore en blocs (sans le marqueur de render.js --models),
@@ -2364,11 +2402,11 @@ void refreshBoxWeapons() {
                           : "Bo\xC3\xAEte myst\xC3\xA8re : les vrais mod\xC3\xA8les des armes sont pr\xC3\xAAts");
     if (running() && g_btex.ok) {
         // ViceHook libere les anciens identifiants en differe. Ne pas reutiliser leur cache.
-        for (int id : g_btex.wep) releaseTexture(id);
-        for (int id : g_btex.lum) releaseTexture(id);
+        for (int id : g_btex.wep) releaseTex(id);
+        for (int id : g_btex.lum) releaseTex(id);
         registerBoxWeapons();
-        preloadTextures(g_btex.wep, kBoxModels);
-        preloadTextures(g_btex.lum, kBoxModels);
+        preloadTex(g_btex.wep, kBoxModels);
+        preloadTex(g_btex.lum, kBoxModels);
     }
 }
 double nowMs() {  // horloge fine pour l'animation (GetTickCount64 avance par pas de 16 ms)
@@ -2492,8 +2530,8 @@ uint32_t withAlpha(uint32_t c, float a) { return (c & 0xFFFFFF00u) | uint32_t(st
 
 void txt(const std::string& s, float x, float y, float size, uint32_t c, int align, int font, bool shadow = true) {
     if (s.empty()) return;
-    if (shadow) drawTextFont(s.c_str(), x + size * 0.045f, y + size * 0.06f, size, withAlpha(0x000000D8, float(c & 0xFF) / 255.f), align, font);
-    drawTextFont(s.c_str(), x, y, size, c, align, font);
+    if (shadow) drawTextF(s.c_str(), x + size * 0.045f, y + size * 0.06f, size, withAlpha(0x000000D8, float(c & 0xFF) / 255.f), align, font);
+    drawTextF(s.c_str(), x, y, size, c, align, font);
 }
 
 // Degrade horizontal d'une couleur, opacite a0 a gauche vers a1 a droite.
@@ -3020,8 +3058,8 @@ void boxLight(const int* arr, int n, float k, bool wrap, const float* tint, floa
     const float fl = std::floor(k);
     const int a = ((int(fl) % n) + n) % n, b = wrap ? (a + 1) % n : std::min(a + 1, n - 1);
     const float f = b == a ? 0.f : k - fl;
-    drawImageAdd(arr[a], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * (1.f - f)));
-    if (f > 0.01f) drawImageAdd(arr[b], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * f));
+    drawImageGlow(arr[a], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * (1.f - f)));
+    if (f > 0.01f) drawImageGlow(arr[b], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * f));
 }
 
 // Majuscules (y compris a, e accentues) et lettres espacees d'une espace fine.
@@ -3353,8 +3391,11 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         GetModuleFileNameW(module, path, MAX_PATH);  // ViceHook rend le chemin du dossier mods
         g_dir = path;
         g_dir.resize(g_dir.find_last_of(L"\\/"));
+        // VISE avec rechargement a chaud charge une copie depuis plugins\.vise-hot : les fichiers sont un dossier plus haut
+        if (g_dir.size() > 10 && _wcsicmp(g_dir.c_str() + g_dir.size() - 10, L"\\.vise-hot") == 0) g_dir.resize(g_dir.size() - 10);
+        vhopt::bind();
         g_log = _wfsopen((g_dir + L"\\ZombieMode.log").c_str(), L"w", _SH_DENYNO);
-        logf("ZombieMode 1.1 charge depuis %ls", g_dir.c_str());
+        logf("ZombieMode 1.3.1 charge depuis %ls (%s)", g_dir.c_str(), vhopt::textFont ? "ViceHook complet" : "ViceHook sans polices, VISE ?");
         loadConfig();
         loadSounds();
         loadZones();

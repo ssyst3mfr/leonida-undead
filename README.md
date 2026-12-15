@@ -92,7 +92,8 @@ Everything runs offline, in your own single-player game, from a menu on **F4**.
 ### Requirements
 
 - GTA VI running on PC through [**VODKA**](https://github.com/skuza-oss/vodka) (or another runtime that loads ViceHook,
-  such as [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) or LarpCity's larp), with **your own copy** of the game.
+  such as [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) or LarpCity's larp), or [VISE](https://github.com/letilav0/VISE),
+  with **your own copy** of the game.
 - Windows 10 / 11 x64.
 - Story mode, offline. Never use mods online.
 
@@ -116,6 +117,17 @@ vodka\
       ├─ sons\       (sounds)
       └─ zones.txt
 ```
+
+#### With VISE
+
+The same zip works with [VISE](https://github.com/letilav0/VISE), which runs ViceHook mods with its own `ViceHook.dll`:
+
+1. Copy `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder from the zip's `mods` folder into VISE's
+   `plugins` folder (next to the runner's `.exe`).
+2. **Do not copy `ViceHook.dll`**: VISE already provides one.
+
+Under VISE the menu uses VISE's default font and the mystery box light is a little softer: VISE's ViceHook has no
+font choice and no additive light, so the mod falls back on what it has. Everything else is the same. Not tested in game under VISE yet: if something is off, open an issue.
 
 #### Install or update with one command
 
@@ -294,7 +306,8 @@ Tout se passe hors ligne, dans ta propre partie solo, depuis un menu sur **F4**.
 ### Prérequis
 
 - GTA VI sur PC avec [**VODKA**](https://github.com/skuza-oss/vodka) (ou un autre runtime qui charge ViceHook, comme
-  [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) ou le larp de LarpCity), avec **ta propre copie** du jeu.
+  [VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA) ou le larp de LarpCity), ou [VISE](https://github.com/letilav0/VISE),
+  avec **ta propre copie** du jeu.
 - Windows 10 / 11 64 bits.
 - Mode histoire, hors ligne. N'utilise jamais de mods en ligne.
 
@@ -321,6 +334,18 @@ vodka\
       ├─ sons\       (sons)
       └─ zones.txt
 ```
+
+#### Avec VISE
+
+Le même zip marche avec [VISE](https://github.com/letilav0/VISE), qui fait tourner les mods ViceHook avec son propre
+`ViceHook.dll` :
+
+1. Copie `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode` du dossier `mods` du zip dans le dossier
+   `plugins` de VISE (à côté du `.exe` du runner).
+2. **Ne copie pas `ViceHook.dll`** : VISE fournit déjà le sien.
+
+Sous VISE, le menu utilise la police par défaut de VISE et la lumière de la boîte mystère est un peu plus douce : le
+ViceHook de VISE n'a ni choix de police ni lumière additive, le mod se rabat sur ce qu'il a. Tout le reste est identique. Pas encore testé en jeu sous VISE : si quelque chose cloche, ouvre une issue.
 
 #### Installer ou mettre à jour en une commande
 
