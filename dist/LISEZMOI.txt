@@ -15,7 +15,8 @@ INSTALLATION (VODKA)
 INSTALLATION (VISE)
   Copie ZombieMode.asi, ZombieMode.ini et le dossier ZombieMode dans le dossier "plugins" de VISE
   (a cote du .exe du runner). Ne copie PAS ViceHook.dll : VISE fournit le sien.
-  Sous VISE : police par defaut de VISE et lumiere de la boite un peu plus douce, le reste est identique.
+  Avec un VISE qui inclut la pull request #281, l'affichage est identique a ViceHook. Avec un VISE plus
+  ancien : police par defaut de VISE et lumiere de la boite un peu plus douce. Le jeu est le meme.
 
   With VISE: copy ZombieMode.asi, ZombieMode.ini and the ZombieMode folder into VISE's "plugins" folder.
   Do NOT copy ViceHook.dll: VISE provides its own.

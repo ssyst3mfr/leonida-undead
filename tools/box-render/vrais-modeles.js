@@ -15,8 +15,9 @@ const TAG = 'leonida-undead:user-model';  // marqueur des PNG faits avec un mode
 //   2. le dossier retenu la derniere fois (%LOCALAPPDATA%\LeonidaUndead\jeu.txt) ;
 //   3. les reglages du lanceur VODKA : %APPDATA%\app.skuza.vodka, ou launcher-config.json dans un dossier parent du mod
 //      (installation portable : <dossier VODKA>\mods\ZombieMode\...) ;
-//   4. la liste des jeux de Windows (Game Bar) : vodka.exe y garde le chemin du jeu, VIctory y est dans le dossier du jeu ;
-//   5. une recherche sur les disques (4 niveaux de dossiers au plus).
+//   4. un dossier parent du mod : avec VISE, le mod est dans <dossier du jeu>\plugins\ZombieMode\... ;
+//   5. la liste des jeux de Windows (Game Bar) : vodka.exe y garde le chemin du jeu, VIctory y est dans le dossier du jeu ;
+//   6. une recherche sur les disques (4 niveaux de dossiers au plus).
 // Rien trouve : null, et vrais-modeles.ps1 ouvre une fenetre pour choisir le dossier.
 const isGame = d => !!d && fs.existsSync(path.join(d, 'data.rpf')) &&
   (fs.existsSync(path.join(d, 'game_scarlett_master.exe')) || fs.existsSync(path.join(d, 'MicrosoftGame.Config')));
@@ -78,7 +79,9 @@ const drives = () => 'CDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(l => l + ':\\').fi
 // opts.search = false : seulement 1 a 3 (les tests ne fouillent pas la machine).
 function findGame(arg, env = process.env, boite = null, opts = {}) {
   const search = opts.search !== undefined ? opts.search : !env.LEONIDA_NO_SEARCH;
-  const quick = [arg, env.SIXNG_GAME, readText(rememberFile(env)), ...launcherGames(env, boite)];
+  const parents = [];
+  for (let d = boite && path.dirname(path.resolve(boite)); d && path.dirname(d) !== d; d = path.dirname(d)) parents.push(d);
+  const quick = [arg, env.SIXNG_GAME, readText(rememberFile(env)), ...launcherGames(env, boite), ...parents];
   const hit = quick.find(isGame);
   if (hit || !search) return hit || null;
   const reg = registryGames(opts.registry !== undefined ? opts.registry : readRegistry()).find(isGame);

@@ -22,6 +22,8 @@ assert.strictEqual(fg(path.join(T, 'rien'), { APPDATA: appdata }), game, 'mauvai
 assert.strictEqual(fg(game), game, '--game');
 assert.strictEqual(fg(null, { SIXNG_GAME: game }), game, 'SIXNG_GAME');
 assert.strictEqual(fg(null, { APPDATA: path.join(T, 'vide') }), null, 'jeu introuvable');
+assert.strictEqual(fg(null, { APPDATA: path.join(T, 'vide') }, path.join(game, 'plugins', 'ZombieMode', 'boite')), game,
+  'VISE : le mod est dans le dossier du jeu');
 // un dossier avec data.rpf mais sans l'executable de la console n'est pas le jeu
 const fauxJeu = path.join(T, 'autre-jeu');
 fs.mkdirSync(fauxJeu); fs.writeFileSync(path.join(fauxJeu, 'data.rpf'), '');

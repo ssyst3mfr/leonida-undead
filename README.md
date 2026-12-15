@@ -126,8 +126,15 @@ The same zip works with [VISE](https://github.com/letilav0/VISE), which runs Vic
    `plugins` folder (next to the runner's `.exe`).
 2. **Do not copy `ViceHook.dll`**: VISE already provides one.
 
-Under VISE the menu uses VISE's default font and the mystery box light is a little softer: VISE's ViceHook has no
-font choice and no additive light, so the mod falls back on what it has. Everything else is the same. Not tested in game under VISE yet: if something is off, open an issue.
+The game itself (zombies, rounds, weapons, box, sounds) is the same under VISE. The look depends on VISE's version:
+
+- **VISE with [pull request #281](https://github.com/letilav0/VISE/pull/281)** (once it is merged and released): VISE paints ViceHook mods the way
+  ViceHook does, with the same fonts, box light and notifications. Compared pixel by pixel with ViceHook, the
+  menu and the box are identical.
+- **Older VISE versions**: the menu uses VISE's default font, the box light is a little softer and notifications
+  use VISE's style, because their ViceHook has no font choice and no additive light.
+
+Not tested in game under VISE yet: if something is off, open an issue.
 
 #### Install or update with one command
 
@@ -344,8 +351,15 @@ Le même zip marche avec [VISE](https://github.com/letilav0/VISE), qui fait tour
    `plugins` de VISE (à côté du `.exe` du runner).
 2. **Ne copie pas `ViceHook.dll`** : VISE fournit déjà le sien.
 
-Sous VISE, le menu utilise la police par défaut de VISE et la lumière de la boîte mystère est un peu plus douce : le
-ViceHook de VISE n'a ni choix de police ni lumière additive, le mod se rabat sur ce qu'il a. Tout le reste est identique. Pas encore testé en jeu sous VISE : si quelque chose cloche, ouvre une issue.
+Le jeu lui-même (zombies, manches, armes, boîte, sons) est identique sous VISE. L'apparence dépend de la version de VISE :
+
+- **VISE avec la [pull request #281](https://github.com/letilav0/VISE/pull/281)** (une fois acceptée et publiée) : VISE dessine les mods ViceHook comme
+  ViceHook, avec les mêmes polices, la même lumière de boîte et les mêmes notifications. Comparés pixel par pixel
+  avec ViceHook, le menu et la boîte sont identiques.
+- **Versions plus anciennes de VISE** : le menu utilise la police par défaut de VISE, la lumière de la boîte est un
+  peu plus douce et les notifications ont le style de VISE, car leur ViceHook n'a ni choix de police ni lumière additive.
+
+Pas encore testé en jeu sous VISE : si quelque chose cloche, ouvre une issue.
 
 #### Installer ou mettre à jour en une commande
 
