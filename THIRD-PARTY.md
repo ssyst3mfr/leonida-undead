@@ -2,6 +2,10 @@
 
 Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following, each under its own licence.
 
+In the release zip, the licence texts of everything shipped in binary form are in the `licenses/` folder: ViceHook
+(`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), MinHook (`MinHook-LICENSE.txt`), Kerosene (`Kerosene-LICENSE.txt`) and
+the GTA VI NativeDB (`NativeDB-LICENSE.txt`).
+
 | What | Author / source | Licence | Used for |
 |---|---|---|---|
 | **ViceHook** | Ethan Aldrich ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook)), `larp-support` branch by [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook) | MIT — `third_party/vicehook/LICENSE`, notices in `third_party/vicehook/NOTICE.md` | Script hook and `.asi` loader, native calls, overlay, input. Shipped as `ViceHook.dll`, extended here (see below). |

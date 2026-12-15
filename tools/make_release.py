@@ -104,6 +104,14 @@ def main():
         shutil.copy2(os.path.join(ROOT, 'dist', f), stage)
     for f in ('LICENSE', 'THIRD-PARTY.md'):
         shutil.copy2(os.path.join(ROOT, f), stage)
+    # licences de ce qui est livre en binaire (ViceHook.dll contient MinHook et la table NativeDB ; armes de Kerosene) :
+    # MIT et BSD demandent que leur texte accompagne chaque copie, zip compris (issue #5)
+    lic = os.path.join(stage, 'licenses')
+    os.makedirs(lic)
+    for src, dst_name in (('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
+                     ('third_party/minhook/LICENSE.txt', 'MinHook-LICENSE.txt'), ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'),
+                     ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
+        shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
     zp = os.path.join(out, name + '.zip')
     with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for base, _, files in os.walk(stage):
