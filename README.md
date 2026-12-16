@@ -194,6 +194,31 @@ images are copied into `boite\blocs\`. If the game, a model or the render fails,
 After a mod update (which brings the block images back), the mod renders them again by itself. To undo, copy `boite\blocs\*` back into
 `boite\`. These images come from the game: keep them for yourself, do not share them.
 
+#### What the mod runs on your PC (transparency)
+
+Some antivirus tools and AI assistants flag this feature, and they are right to look closely: a hidden PowerShell
+that downloads programs is also what malware does. Here is exactly what happens, so you can check it yourself.
+
+- **What starts:** when the game loads, if the box still has block images, `ZombieMode.asi` starts
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File vrais-modeles.ps1 -Auto`
+  ([`src/zombie.cpp`](src/zombie.cpp), `realmodels::start`). It runs with no window, at idle priority, and outside the
+  game's process group so it can finish if you quit. `-ExecutionPolicy Bypass` only lets this one unsigned script run;
+  it does not change any Windows setting.
+- **What it downloads:** only SixNG v0.49.0 from its GitHub release and, if `node` is missing, Node.js v26.15.0 from
+  nodejs.org. Both URLs and SHA-256 hashes are fixed in [`vrais-modeles.ps1`](tools/box-render/vrais-modeles.ps1);
+  a file with a different hash is deleted and nothing runs. They go to `%LOCALAPPDATA%\LeonidaUndead\outils`.
+- **What it reads:** to find the game, it tries the last folder used, the VODKA launcher settings and the Windows
+  game list. Only if all of these fail, it lists **folder names** on your drives (C: to Z:, limited depth and number
+  of folders) looking for `data.rpf` ([`vrais-modeles.js`](tools/box-render/vrais-modeles.js), `findGame`). It does
+  not open your files.
+- **What it writes:** the 12 weapon images in `ZombieMode\boite\` (originals kept in `boite\blocs\`), a log and a
+  failure counter in `ZombieMode\outils\`, and the game path in `%LOCALAPPDATA%\LeonidaUndead\jeu.txt`.
+- **What it sends:** nothing. There is no upload, no telemetry, no account. The only network traffic is the two
+  downloads above.
+- **How to stop it:** set `real_models=0` in `ZombieMode.ini` before the first launch. The mod then never starts
+  PowerShell, and the box keeps its block weapons. You can still run `vrais-modeles.bat` yourself later, with a window.
+  To remove what it downloaded, delete `%LOCALAPPDATA%\LeonidaUndead`.
+
 **Uninstall:** delete `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder.
 
 ### Controls
@@ -422,6 +447,34 @@ Les nouvelles images remplacent `arme_<nom>.png` / `arme_<nom>_lum.png` dans `mo
 en blocs d'origine sont copiées dans `boite\blocs\`. Si le jeu, un modèle ou le rendu échoue, l'arme garde son image
 en blocs. Après une mise à jour du mod (qui remet les images en blocs), le mod les refait tout seul. Pour revenir en arrière, recopie
 `boite\blocs\*` dans `boite\`. Ces images viennent du jeu : garde-les pour toi, ne les partage pas.
+
+#### Ce que le mod lance sur ton PC (transparence)
+
+Certains antivirus et assistants IA signalent cette fonction, et ils ont raison de regarder de près : un PowerShell
+caché qui télécharge des programmes, c'est aussi ce que font les malwares. Voici exactement ce qui se passe, pour que
+tu puisses le vérifier toi-même.
+
+- **Ce qui se lance :** au chargement du jeu, si la boîte a encore les images en blocs, `ZombieMode.asi` lance
+  `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File vrais-modeles.ps1 -Auto`
+  ([`src/zombie.cpp`](src/zombie.cpp), `realmodels::start`). Il tourne sans fenêtre, en priorité basse, et hors du
+  groupe de processus du jeu pour finir même si tu quittes. `-ExecutionPolicy Bypass` autorise seulement ce script
+  non signé ; il ne change aucun réglage de Windows.
+- **Ce qu'il télécharge :** seulement SixNG v0.49.0 depuis sa release GitHub et, si `node` manque, Node.js v26.15.0
+  depuis nodejs.org. Les deux adresses et empreintes SHA-256 sont figées dans
+  [`vrais-modeles.ps1`](tools/box-render/vrais-modeles.ps1) ; un fichier avec une autre empreinte est supprimé et rien
+  ne se lance. Ils vont dans `%LOCALAPPDATA%\LeonidaUndead\outils`.
+- **Ce qu'il lit :** pour trouver le jeu, il essaie le dernier dossier utilisé, les réglages du lanceur VODKA et la
+  liste des jeux de Windows. Seulement si tout échoue, il liste les **noms de dossiers** de tes disques (C: à Z:,
+  profondeur et nombre de dossiers limités) à la recherche de `data.rpf`
+  ([`vrais-modeles.js`](tools/box-render/vrais-modeles.js), `findGame`). Il n'ouvre pas tes fichiers.
+- **Ce qu'il écrit :** les 12 images d'armes dans `ZombieMode\boite\` (originaux gardés dans `boite\blocs\`), un
+  journal et un compteur d'échecs dans `ZombieMode\outils\`, et le chemin du jeu dans
+  `%LOCALAPPDATA%\LeonidaUndead\jeu.txt`.
+- **Ce qu'il envoie :** rien. Aucun envoi, aucune télémétrie, aucun compte. Le seul trafic réseau, ce sont les deux
+  téléchargements ci-dessus.
+- **Comment l'arrêter :** mets `real_models=0` dans `ZombieMode.ini` avant le premier lancement. Le mod ne lance alors
+  jamais PowerShell et la boîte garde ses armes en blocs. Tu peux toujours lancer `vrais-modeles.bat` toi-même plus
+  tard, avec une fenêtre. Pour effacer ce qui a été téléchargé, supprime `%LOCALAPPDATA%\LeonidaUndead`.
 
 **Désinstaller :** supprime `ViceHook.dll`, `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode`.
 
