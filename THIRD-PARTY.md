@@ -22,13 +22,20 @@ the GTA VI NativeDB (`NativeDB-LICENSE.txt`).
 
 - `drawImageAdd(texture, x, y, w, h, tint)`: additive, tinted image drawing (light layers of the mystery box), blended on the CPU into the overlay picture;
 - `preloadTextures(ids, n)` / `releaseTexture(id)`: decode textures ahead of time on a worker thread, free them after a game;
-- font 5 (Georgia) for `drawTextFont`.
+- font 5 (Georgia) for `drawTextFont`;
+- fonts 6 to 10 (Bahnschrift condensed light / semi-bold / regular, Segoe UI Black, Ink Free);
+- `drawTextEx(text, x, y, size, rgba, align, font, tracking)`: text with letter spacing (DirectWrite text layout);
+- `measureText(text, size, font, tracking)`: width of a text, to place the interface.
 
 ## Runtime (not included)
 
 - [VODKA](https://github.com/skuza-oss/vodka) by skuza (fork of larp), or another runtime that loads ViceHook ([VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA), LarpCity's larp).
 - Microsoft Windows APIs: Direct2D, DirectWrite, Windows Imaging Component, XAudio2, X3DAudio, Media Foundation.
-- Fonts Bahnschrift, Georgia, Impact and Segoe UI come with Windows and are not redistributed.
+- Fonts Bahnschrift, Georgia, Impact, Segoe UI and Ink Free come with Windows and are not redistributed.
+- Co-op: no server and no third-party service. Players connect straight to the host over UDP (port 27420 by default);
+  the mod asks the host's own router to open the port with UPnP. Players whose router has no UPnP can use any VPN
+  that puts their PCs on one network (for example Radmin VPN, installed by the players themselves): the mod only reads
+  the PC's address on it.
 - Downloaded on the player's PC by `ZombieMode\outils\vrais-modeles.ps1` (optional, not redistributed):
   [SixNG](https://github.com/holdmysocks/SixNG) v0.49.0 (GPL-3.0) and, if missing, [Node.js](https://nodejs.org) v26.15.0 (MIT).
 
@@ -38,6 +45,10 @@ the GTA VI NativeDB (`NativeDB-LICENSE.txt`).
 - Henyey–Greenstein phase function for the light in the fog (L. G. Henyey, J. L. Greenstein, 1941).
 - ACES filmic tone-mapping curve fit by [Krzysztof Narkowicz](https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/).
 - Schroeder reverberator (M. R. Schroeder, *Natural sounding artificial reverberation*, 1962) and Robert Bristow-Johnson's *Audio EQ Cookbook* band-pass filter, for the synthesised sounds.
+- Interface images in `ZombieMode/ui` (backdrop, logo, numbers, icons, brushes, blood edge): drawn by `tools/uibake.cpp`
+  with Perlin noise, fractal Brownian motion and domain warping (after Inigo Quilez's articles), Direct2D shapes and
+  DirectWrite glyph outlines of the Bahnschrift font. No image or font file is copied; the look is inspired by classic
+  zombie-survival game lobbies.
 - Tools: [Node.js](https://nodejs.org/) (3D renderer), [Python](https://www.python.org/), [NumPy](https://numpy.org/) and [Pillow](https://python-pillow.org/) (sounds and page images).
 
 ## Game

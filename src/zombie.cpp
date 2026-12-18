@@ -36,6 +36,7 @@
 
 #include "main.h"
 #include "nativecaller.h"
+#include "net.h"
 
 #include "weapons_table.inc"
 
@@ -152,6 +153,12 @@ constexpr uint64_t START_ENTITY_FIRE = 0x5BB297DD3B238BE7ull;
 constexpr uint64_t STOP_ENTITY_FIRE = 0x3BF3E1677C6F8AE2ull;
 constexpr uint64_t STOP_FIRE_IN_RANGE = 0x42BDE8F724C70DB8ull;
 constexpr uint64_t GET_CURRENT_PED_WEAPON = 0x465FE2ABC5781BB4ull;
+// Coop (NativeDB 1794606036, comme LuzLink pour ses marionnettes)
+constexpr uint64_t SET_ENTITY_INVINCIBLE = 0x3BD903475A3C78C9ull;          // (entite, bool)
+constexpr uint64_t SET_ENTITY_COORDS_NO_OFFSET = 0x53E25C7ADC65CCAEull;    // (entite, v3, bool, bool, bool, float)
+constexpr uint64_t SET_ENTITY_VELOCITY = 0x91692E90E3664484ull;            // (entite, v3)
+constexpr uint64_t SET_ENTITY_COLLISION = 0xF6BAC47309907DF6ull;           // (entite, bool, bool, bool)
+constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED = 0x46F179E0F2F92ADDull;      // (entite, bool)
 }  // namespace id
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -242,7 +249,14 @@ struct Config {
     int nightHour = 0;  // heure imposee pendant le mode, -1 = ne pas toucher
     int bonusChance = 4;  // % de chances qu'un zombie tue laisse un bonus
     int realModels = 1;  // 1 : rendre les vraies armes de la boite depuis le jeu du joueur (outils\vrais-modeles)
+    int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
+
+constexpr const char* kVersion = "1.4.0";
+
+// Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
+std::string g_nick;
+int g_lead = 0;  // 0 Lucia, 1 Jason
 
 // Langue des textes a l'ecran : anglais par defaut, francais avec [game] language=fr (ou depuis le menu F4).
 bool g_en = true;
@@ -288,7 +302,14 @@ const char* const kDefaultIni =
     "; 0 = muted, 100 = full volume\n"
     "volume=80\n"
     "; zombie voices, in percent of the main volume (0 = muted)\n"
-    "zombie_volume=100\n";
+    "zombie_volume=100\n"
+    "[coop]\n"
+    "; UDP port of the games you host (the mod asks your router to open it with UPnP)\n"
+    "port=27420\n"
+    "[player]\n"
+    "; your nickname and the character the other players see (lucia or jason), also in F4 > Settings\n"
+    "name=\n"
+    "character=lucia\n";
 
 // Cle anglaise, sinon l'ancienne cle francaise (fichiers d'avant la traduction), sinon la valeur par defaut.
 int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, const wchar_t* oldSec, const wchar_t* oldKey, int def) {
@@ -298,6 +319,23 @@ int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, cons
 
 void saveLanguage() {
     WritePrivateProfileStringW(L"game", L"language", g_en ? L"en" : L"fr", (g_dir + L"\\ZombieMode.ini").c_str());
+}
+
+std::wstring utf8ToWide(const std::string& s) {
+    std::wstring w(s.size() + 1, L'\0');
+    w.resize(size_t(std::max(0, MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), w.data(), int(w.size())))));
+    return w;
+}
+std::string wideToUtf8(const std::wstring& w) {
+    std::string s(w.size() * 4 + 1, '\0');
+    s.resize(size_t(std::max(0, WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), s.data(), int(s.size()), nullptr, nullptr))));
+    return s;
+}
+
+void savePlayer() {
+    const std::wstring ini = g_dir + L"\\ZombieMode.ini";
+    WritePrivateProfileStringW(L"player", L"name", utf8ToWide(g_nick).c_str(), ini.c_str());
+    WritePrivateProfileStringW(L"player", L"character", g_lead ? L"jason" : L"lucia", ini.c_str());
 }
 
 void loadConfig() {
@@ -321,6 +359,12 @@ void loadConfig() {
     wchar_t lang[16] = {};
     GetPrivateProfileStringW(L"game", L"language", L"en", lang, 16, ini.c_str());
     g_en = towlower(lang[0]) != L'f';
+    C.port = std::clamp(iniInt(ini, L"coop", L"port", L"coop", L"port", 27420), 1024, 65535);
+    wchar_t nick[128] = {}, lead[16] = {};
+    GetPrivateProfileStringW(L"player", L"name", L"", nick, 128, ini.c_str());
+    GetPrivateProfileStringW(L"player", L"character", L"lucia", lead, 16, ini.c_str());
+    g_nick = wideToUtf8(nick);
+    g_lead = towlower(lead[0]) == L'j' ? 1 : 0;
     logf("reglages: touche menu %d, rayon PNJ %.0f m, rayon vehicules %.0f m, argent de depart %d", C.openKey,
          C.clearRadius, C.vehicleRadius, C.startMoney);
 }
@@ -1005,6 +1049,14 @@ struct Zombie {
     int lastHp = -1, blip = 0, hits = 0;
     uint64_t born = 0, diedAt = 0, nextTask = 0, lastNear = 0, nextBite = 0, nextVoice = 0;
     uint64_t burnAt = 0;  // nuke : en feu, tombe a ce moment
+    // Coop : numero commun a tous les joueurs. Chez l'hote, l'original (IA, PV) ; chez un invite, une copie qui suit
+    // la position envoyee par l'hote et n'attaque que quand l'hote dit qu'elle vise ce joueur.
+    uint16_t zid = 0;
+    bool copy = false;
+    int target = 0, burnBy = -1;     // joueur vise ; qui a lance la nuke
+    Vector3 net, netVel, lastPos;    // copie : derniere position recue, vitesse ; original : position precedente
+    float netHead = 0.f;
+    uint64_t netAt = 0, lastPosAt = 0;
 };
 std::vector<Zombie> g_z;
 bool g_paused = false;   // menu F4 ou boite mystere ouverts pendant une partie : zombies figes
@@ -1108,6 +1160,81 @@ int g_edit = -1;              // zone ouverte dans l'editeur du menu
 uint64_t g_zonesDirtyAt = 0;  // zones a enregistrer (un peu apres le dernier changement)
 extern bool g_menuOpen;
 extern int g_page;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Coop : declarations (le reste a la fin du fichier, section « Coop »)
+// ---------------------------------------------------------------------------------------------------------------
+namespace coop {
+net::Session S;
+bool isHost() { return S.role() == net::Session::Role::Host; }
+bool isGuest() { return S.role() == net::Session::Role::Guest; }
+bool g_game = false;  // une partie coop est en cours (lancee depuis le lobby)
+bool inGame() { return g_game && S.role() != net::Session::Role::Off; }
+bool hostGame() { return inGame() && isHost(); }
+bool guestGame() { return inGame() && isGuest(); }
+int mySlot() { return S.role() == net::Session::Role::Off ? 0 : std::max(0, S.mySlot()); }
+bool g_down = false;  // mort pendant une partie coop : de retour a la prochaine manche
+// Cible d'un zombie : le joueur vivant le plus proche (soi ou la marionnette d'un autre).
+struct Target {
+    Ped ped;
+    Vector3 pos;
+    int slot = 0;
+};
+bool nearest(Vector3 from, Target* out);
+bool spawnCenter(Vector3* c);
+void zombieSpawned(const Zombie& z, uint64_t key);
+void zombieKilled(const Zombie& z, int killer, int reward, bool head, bool nuke);
+void zombieGone(const Zombie& z);
+void sendHit(const Zombie& z, float units, bool head);
+void sendNuke();
+void phaseChanged();
+void roundCash(int bonus);
+void sendStop(bool over);  // hote : fin de partie pour tout le monde
+void endGame();             // retire les marionnettes, rouvre le lobby
+Vector3 startOffset();      // chacun a sa place autour du point de depart
+void prepared();            // invite : la preparation est finie, appliquer la phase recue entre-temps
+void updateCopies();        // invite : les copies suivent les zombies de l hote
+void update(uint64_t t);    // chaque image : reseau, marionnettes
+
+// Les autres joueurs. Index = emplacement (0 = hote) ; celui de ce PC sert seulement a la liste du lobby.
+struct Mate {
+    bool used = false;
+    std::string name;
+    uint8_t lead = 0;
+    bool fresh = false;  // une position a deja ete recue
+    Vector3 pos, vel;
+    float heading = 0.f;
+    int hp = 100;
+    bool dead = false;
+    uint32_t weapon = 0;
+    uint64_t at = 0;
+    Ped puppet;  // son corps dans ce monde
+    int blip = 0;
+    uint32_t shownWeapon = 0;
+    bool spawning = false, hidden = false;
+    int fails = 0;
+};
+Mate g_mates[net::kMaxPlayers];
+bool isPuppet(const Entity& e) {
+    for (const Mate& m : g_mates)
+        if (m.puppet.valid() && m.puppet == e) return true;
+    return false;
+}
+int g_map = 0;               // zone choisie dans le lobby (hote ou solo)
+std::string g_mapName;       // invite : la zone choisie par l'hote
+float g_mapRadius = 0.f;
+std::string g_status;        // derniere nouvelle du lobby, affichee dans le menu
+uint64_t g_statusAt = 0;
+std::string g_code, g_localCode, g_vpnCode;  // codes d'invitation de l'hote : Internet, reseau local, Radmin VPN
+net::Upnp g_upnp;
+void createLobby();
+void joinLobby(const std::string& code);
+void leaveLobby();
+void setMap(int i);
+void startGame();
+void sendInfo();  // pseudo ou personnage changes
+void drawTeam();
+}  // namespace coop
 
 void saveZones() {
     std::string out =
@@ -1348,7 +1475,7 @@ SweepResult sweep(float pedR, float vehR, int hops) {
     std::vector<Entity> peds, vehs;
     const size_t cap = 800;
     auto pedOk = [&](const Entity& e) {
-        return e != p && !isZombie(e) && exists(e) && isPed(e) && !isPlayerPed(e) && dist(coords(e), c) <= pedR;
+        return e != p && !isZombie(e) && !coop::isPuppet(e) && exists(e) && isPed(e) && !isPlayerPed(e) && dist(coords(e), c) <= pedR;
     };
     auto vehOk = [&](const Entity& e) { return e != mine && exists(e) && isVehicle(e) && dist(coords(e), c) <= vehR; };
     for (const Entity& e : nearPoint(c, vehR, 2))
@@ -1492,8 +1619,17 @@ int usableSpecies(int sp) {
 }
 
 void spawnZombie() {
-    const Ped p = me();
-    if (!exists(p) || isDead(p)) return;
+    Ped p = me();
+    Vector3 c;
+    if (coop::hostGame()) {  // autour d'un joueur vivant au hasard
+        if (!coop::spawnCenter(&c)) return;
+        coop::Target tg;
+        if (!coop::nearest(c, &tg)) return;
+        p = tg.ped;
+    } else {
+        if (!exists(p) || isDead(p)) return;
+        c = coords(p);
+    }
     int sp = -1;
     if (g_special) {
         if (g_queue.empty()) {
@@ -1513,7 +1649,6 @@ void spawnZombie() {
     const char* name = sp >= 0 ? g_species[sp].name : m->name;
     const uint64_t key = sp >= 0 ? g_species[sp].key : m->key;
 
-    const Vector3 c = coords(p);
     Vector3 pos = c;
     bool placed = false;
     for (int tries = 0; tries < 16 && !placed; ++tries) {
@@ -1573,7 +1708,13 @@ void spawnZombie() {
     z.born = z.lastNear = now();
     z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
     setupZombie(z, p);
+    z.lastPos = pos;
+    z.lastPosAt = now();
+    static uint16_t nextZid = 0;
+    if (++nextZid == 0) ++nextZid;
+    z.zid = nextZid;
     g_z.push_back(z);
+    if (coop::hostGame()) coop::zombieSpawned(g_z.back(), key);
     if (g_special && !g_queue.empty()) g_queue.pop_front();
     --g_toSpawn;
     logf("%s cree a %.0f m (%s), reste a creer %d", name, dist(pos, c), z.runner ? "coureur" : "marcheur", g_toSpawn);
@@ -1635,6 +1776,7 @@ void startRound(int n) {
     g_bannerUntil = 0;
     g_roundFxAt = now();
     play(n == 1 && g_sfx[S_FIRST].ok() ? S_FIRST : g_special ? S_SPECIAL : S_ROUND);
+    if (coop::hostGame()) coop::phaseChanged();
     logf("manche %d%s : %d ennemis, %d en meme temps, %.0f %% de coureurs, corps %.1f balles, tete %d balle(s)", n,
          g_special ? " (speciale)" : "", g_toSpawn, g_maxAlive, g_runnerChance * 100.f, bodyUnits(n), headShots(n));
 }
@@ -1693,18 +1835,24 @@ int rewardOf(const Zombie& z) {
     return int(float(g_species[z.species].reward) * (1.f + 0.25f * float(tierOf(g_round) - 1)));
 }
 
-void killEnemy(Zombie& z, const char* why, bool finish, int idx) {
+// KILLER : -1 ou soi = le joueur de ce PC ; en coop (hote), un autre emplacement = un invite, qui touche la prime.
+void killEnemy(Zombie& z, const char* why, bool finish, int idx, int killer = -1, bool dbl = false) {
     removeBlip(z.blip);
     z.dead = true;
     z.diedAt = now();
-    ++g_kills;
-    const int reward = rewardOf(z) * (bonusOn(B_DOUBLE) ? 2 : 1);
-    g_money += reward;
-    const bool head = strcmp(why, "tete") == 0;
-    if (strcmp(why, "nuke") != 0 && playing()) maybeDropBonus();
-    popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
+    const bool mine = killer < 0 || killer == coop::mySlot();
+    const bool head = strcmp(why, "tete") == 0, nuke = strcmp(why, "nuke") == 0;
+    const int reward = rewardOf(z) * ((mine ? bonusOn(B_DOUBLE) : dbl) ? 2 : 1);
+    if (mine) {
+        ++g_kills;
+        g_money += reward;
+        if (!nuke && playing()) maybeDropBonus();
+        popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
+    }
     if (finish) finishOff(z.ped);
-    logf("ennemi %d (%s) tue : %s, %d coups", idx, z.species >= 0 ? g_species[z.species].name : "zombie", why, z.hits);
+    if (coop::hostGame()) coop::zombieKilled(z, mine ? coop::mySlot() : killer, reward, head, nuke);
+    logf("ennemi %d (%s) tue : %s, %d coups%s", idx, z.species >= 0 ? g_species[z.species].name : "zombie", why, z.hits,
+         mine ? "" : fmt(" (par le joueur %d)", killer + 1).c_str());
 }
 
 // Tir dans la tete ? Les os de GTA VI ont pour identifiant le joaat de leur nom (Kerosene, bodyshape.cpp). On
@@ -1739,9 +1887,16 @@ void trackHits() {
     for (Zombie& z : g_z) {
         ++idx;
         if (z.dead || !exists(z.ped)) continue;
-        if (z.species >= 0) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, speedOf(z));
+        if (z.species >= 0 && !z.copy) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, speedOf(z));
         const int hp = health(z.ped);
         if (hp <= 0 || isDead(z.ped)) {
+            if (z.copy) {  // copie tuee par le jeu chez un invite : l'hote decide, en attendant elle reste a terre
+                coop::sendHit(z, 1e6f, false);
+                removeBlip(z.blip);
+                z.dead = true;
+                z.diedAt = now();
+                continue;
+            }
             killEnemy(z, "tue par le jeu (explosion ?)", false, idx);
             continue;
         }
@@ -1767,6 +1922,14 @@ void trackHits() {
             part = head ? "tete" : "corps";
         }
         if (bonusOn(B_INSTA) && units > 0.f) units = 1e6f;  // mort instantanee
+        if (z.copy) {  // invite : le coup part chez l'hote, qui tient les PV ; la copie reste debout en attendant
+            if (units > 0.f) coop::sendHit(z, units, strcmp(part, "tete") == 0);
+            ++z.hits;
+            setHealth(z.ped, kBuf);
+            z.lastHp = health(z.ped);
+            antiKnockdown(z.ped);
+            continue;
+        }
         z.hp -= units;
         ++z.hits;
         if (log && drop >= 6) {
@@ -1809,10 +1972,19 @@ void useBonus(int b) {
     case B_NUKE: {
         int n = 0;
         const uint64_t t = now();
+        if (coop::guestGame()) {  // l'hote fait bruler les originaux ; ici le feu sur les copies, pour le voir tout de suite
+            coop::sendNuke();
+            for (Zombie& z : g_z)
+                if (!z.dead && exists(z.ped)) vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0), ++n;
+            g_nukeUntil = t + 4500;
+            logf("bonus nuke envoye a l'hote : %d copies en feu", n);
+            break;
+        }
         for (Zombie& z : g_z) {
             if (z.dead || !exists(z.ped) || z.burnAt) continue;
             vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
             z.burnAt = t + uint64_t(frand(350.f, 2900.f));  // ils tombent les uns apres les autres, 3 s au plus
+            z.burnBy = -1;
             ++n;
         }
         g_nukeUntil = t + 4500;
@@ -1839,7 +2011,7 @@ void updateBonuses() {
     for (Zombie& z : g_z) {
         ++idx;
         if (!z.burnAt) continue;
-        if (!z.dead && t >= z.burnAt && exists(z.ped) && !g_paused) killEnemy(z, "nuke", true, idx);
+        if (!z.dead && t >= z.burnAt && exists(z.ped) && !g_paused && !z.copy) killEnemy(z, "nuke", true, idx, z.burnBy);
         if (z.dead && exists(z.ped) && t >= z.burnAt + 1800) {  // le corps s'eteint
             vh::invoke<void>(id::STOP_ENTITY_FIRE, z.ped, FALSE, FALSE);
             z.burnAt = 0;
@@ -1853,9 +2025,10 @@ void updateBonuses() {
 }
 
 void updateZombies() {
-    const Ped p = me();
-    if (!exists(p)) return;
-    const Vector3 c = coords(p);
+    const Ped self = me();
+    const bool co = coop::hostGame();
+    if (!co && !exists(self)) return;
+    const Vector3 selfPos = exists(self) ? coords(self) : Vector3{};
     const uint64_t t = now();
     int idx = 0;
     for (Zombie& z : g_z) {
@@ -1867,10 +2040,21 @@ void updateZombies() {
             z.diedAt = 0;
             ++g_toSpawn;
             if (z.species >= 0) g_queue.push_back(z.species);
+            if (co) coop::zombieGone(z);
             logf("ennemi %d disparu sans etre tue : recree", idx);
             continue;
         }
         const Vector3 zp = coords(z.ped);
+        Ped p = self;
+        Vector3 c = selfPos;
+        if (co) {  // coop : le joueur vivant le plus proche, soi ou la marionnette d'un autre
+            coop::Target tg;
+            if (!coop::nearest(zp, &tg)) continue;
+            if (tg.slot != z.target) z.engaged = false, z.nextTask = 0;  // change de proie
+            p = tg.ped;
+            c = tg.pos;
+            z.target = tg.slot;
+        }
         const float d = dist(zp, c);
         if (d < 25.f) z.lastNear = t;
         if (d > 120.f || (t - z.born > 50000 && t - z.lastNear > 35000)) {  // trop loin ou coince : recree
@@ -1880,13 +2064,15 @@ void updateZombies() {
             z.diedAt = 0;
             ++g_toSpawn;
             if (z.species >= 0) g_queue.push_back(z.species);
+            if (co) coop::zombieGone(z);
             logf("ennemi %d trop loin ou coince : recree", idx);
             continue;
         }
         // Voix des zombies, jouees depuis le zombie (distance, direction). Cri plus souvent quand il est tout pres.
-        if (z.species < 0 && t >= z.nextVoice && d < kHear && !g_zVoices.empty()) {
+        const float dv = co && exists(self) ? dist(zp, selfPos) : d;  // voix : distance a soi, pas a la proie
+        if (z.species < 0 && t >= z.nextVoice && dv < kHear && !g_zVoices.empty()) {
             if (spatialVoices() < 10) {
-                const bool yell = d < 4.f && !g_zYells.empty() && frand(0.f, 1.f) < 0.35f;
+                const bool yell = dv < 4.f && !g_zYells.empty() && frand(0.f, 1.f) < 0.35f;
                 const std::vector<Clip>& pool = yell ? g_zYells : g_zVoices;
                 const Clip& c = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(g_rng)];
                 startVoice(c, float(C.zombieVolume) / 100.f, true, z.ped, zp);
@@ -1896,7 +2082,7 @@ void updateZombies() {
             }
         }
         // Morsure des animaux : on ne compte pas sur leur IA de combat pour faire mal.
-        if (z.species >= 0 && d < 2.2f && t >= z.nextBite && !isDead(p)) {
+        if (z.species >= 0 && p == self && d < 2.2f && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
             const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
@@ -2037,8 +2223,10 @@ void startMode(int zone) {
             g_returnHeading = vh::invoke<float>(id::GET_ENTITY_HEADING, p);
         }
         const Zone& z = g_zones[size_t(g_zone)];
-        teleportTo(z.pos, z.heading);
+        const Vector3 off = coop::startOffset();
+        teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
         p = me();
+        coop::g_down = false;
         setNight(true);
         g_money = C.startMoney;
         g_round = 0;
@@ -2086,18 +2274,22 @@ void startMode(int zone) {
         setHealth(p, maxHealth(p));
         if (g_phase != Phase::Preparing) return;  // arrete entre-temps
         g_phase = Phase::Intermission;
-        g_phaseUntil = now() + 6000;
+        g_phaseUntil = now() + (coop::inGame() ? 15000 : 6000);  // en coop, le temps que tout le monde arrive
         g_banner = T("SURVIS", "SURVIVE");
         g_bannerUntil = now() + 3000;
         g_popups.clear();
         g_overAt = g_endFxAt = g_roundFxAt = 0;
         notify(T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
+        if (coop::hostGame()) coop::phaseChanged();
+        if (coop::guestGame()) coop::prepared();
     });
 }
 
 void stopMode(const char* why) {
     if (g_phase == Phase::Off || g_phase == Phase::Stopping) return;
     logf("=== arret du mode zombie (%s) : manche %d, %d tues ===", why, g_round, g_kills);
+    if (coop::hostGame() && g_phase != Phase::GameOver) coop::sendStop(false);
+    coop::endGame();
     g_phase = Phase::Stopping;
     g_boxActive = false;
     releaseBoxTextures();
@@ -2253,9 +2445,14 @@ void buy(ShopItem& it) {
 // Menu et HUD (calque ViceHook : coordonnees 0..1 de la fenetre, couleurs 0xRRGGBBAA)
 // ---------------------------------------------------------------------------------------------------------------
 bool g_menuOpen = false;
-int g_page = 0;  // 0 principal, 1 boutique, 2 zones (lancer), 3 gerer les zones, 4 une zone
-bool g_typing = false;  // saisie du nom d'une zone
+int g_page = 0;  // voir enum Page
+bool g_typing = false;  // saisie au clavier (code, pseudo)
 std::string g_typed;
+enum Page { P_MAIN = 0, P_SHOP = 1, P_MAP = 2, P_BONUS = 5, P_LOBBY = 6, P_JOIN = 7, P_SETTINGS = 8, P_NICK = 9 };
+enum TypeFor { TY_NONE, TY_CODE, TY_NICK };
+int g_typeFor = TY_NONE;
+int g_scroll = 0;
+bool g_nickFirst = false;  // pseudo demande a la premiere ouverture
 uint64_t g_deleteArmed = 0;
 
 int g_sel = 0;
@@ -2283,6 +2480,7 @@ struct Row {
     bool enabled = true;
     std::function<void()> act;
     std::function<void(int)> adjust;  // fleches gauche / droite
+    std::string help;                 // ligne d.aide sous la liste quand la ligne est choisie
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2461,47 +2659,150 @@ void openBox() {
     logf("boite mystere ouverte (manche %d) : tirage %s", g_round, kBox[g_boxPick].name);
 }
 
+void copyText(const std::string& s, const char* what) {
+    bool ok = false;
+    if (!s.empty() && OpenClipboard(nullptr)) {
+        EmptyClipboard();
+        if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, s.size() + 1)) {
+            memcpy(GlobalLock(g), s.c_str(), s.size() + 1);
+            GlobalUnlock(g);
+            ok = SetClipboardData(CF_TEXT, g) != nullptr;
+            if (!ok) GlobalFree(g);
+        }
+        CloseClipboard();
+    }
+    notify(ok ? fmt(T("%s copi\xC3\xA9 : %s", "%s copied: %s"), what, s.c_str()) : std::string(T("Presse-papier indisponible.", "Clipboard unavailable.")));
+}
+
+std::string pasteText() {
+    std::string out;
+    if (!OpenClipboard(nullptr)) return out;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* w = static_cast<const wchar_t*>(GlobalLock(h))) {
+            out = wideToUtf8(w);
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    for (char& c : out)
+        if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+    return trimmed(out);
+}
+
+void startTyping(int what, const std::string& start) {
+    g_typing = true;
+    g_typeFor = what;
+    g_typed = start;
+}
+
+void go(int page) {
+    g_page = page;
+    g_sel = 0;
+    g_scroll = 0;
+}
+
 std::vector<Row> rows() {
     std::vector<Row> r;
-    if (g_page == 0) {
-        switch (g_phase) {
-        case Phase::Off:
-            r.push_back({T("Lancer le mode zombie", "Start zombie mode"), ">", true, [] { g_page = 2; g_sel = 0; }});
-            break;
-        case Phase::Preparing: r.push_back({T("Préparation…", "Preparing…"), "", false, nullptr}); break;
-        case Phase::Stopping: r.push_back({T("Arrêt en cours…", "Stopping…"), "", false, nullptr}); break;
-        default: break;
+    const bool guest = coop::isGuest(), host = coop::isHost();
+    if (g_page == P_MAIN) {
+        if (!running()) {
+            const bool zones = !g_zones.empty();
+            if (!guest)
+                r.push_back({T("LANCER", "START"), "", zones, [] { coop::startGame(); g_menuOpen = false; }, nullptr,
+                             host ? T("Tout le lobby part sur la carte choisie.", "Everyone in the lobby goes to the chosen map.")
+                                  : T("En solo sur la carte choisie. Charge et tire, c'est parti.", "Solo on the chosen map. Lock & load, it's time to play.")});
+            std::string map = guest ? (coop::g_mapName.empty() ? std::string("\xE2\x80\x94") : coop::g_mapName)
+                                    : (zones ? g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))].name : std::string(T("aucune", "none")));
+            r.push_back({T("CARTE", "MAP"), map, !guest && zones, [] { go(P_MAP); }, nullptr,
+                         guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
+                               : T("Choisis o\xC3\xB9 vous allez survivre (zones.txt).", "Choose where you will survive (zones.txt).")});
+            r.push_back({T("PARAM\xC3\x88TRES DU LOBBY", "LOBBY SETTINGS"), "", true, [] { go(P_LOBBY); }, nullptr,
+                         host    ? T("Ton code d'invitation, fermer le lobby.", "Your invite code, close the lobby.")
+                         : guest ? T("Quitter le lobby.", "Leave the lobby.")
+                                 : T("Cr\xC3\xA9" "er une partie pour tes amis ou en rejoindre une.", "Create a game for your friends or join one.")});
+        } else {
+            r.push_back({T("BOUTIQUE", "SHOP"), "", true, [] { go(P_SHOP); }, nullptr, T("Armes, munitions, soins.", "Weapons, ammo, healing.")});
+            if (playing()) {
+                const int left = boxRoundsLeft();
+                r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"), left > 0 ? fmt(T("manche %d", "round %d"), g_boxNextRound) : money(kBoxPrice),
+                             left == 0 && g_money >= kBoxPrice, [] { openBox(); }, nullptr,
+                             T("Une arme au hasard. Une fois toutes les 5 manches.", "A random weapon. Once every 5 rounds.")});
+                r.push_back({T("MES BONUS", "POWER-UPS"), bonusCount() ? std::to_string(bonusCount()) : "", true, [] { go(P_BONUS); }, nullptr,
+                             T("Les bonus laiss\xC3\xA9s par les zombies.", "Power-ups dropped by zombies.")});
+            }
+            if (g_phase == Phase::Preparing) r.push_back({T("PR\xC3\x89PARATION\xE2\x80\xA6", "PREPARING\xE2\x80\xA6"), "", false, nullptr});
+            if (g_phase != Phase::Stopping && g_phase != Phase::Preparing) {
+                if (guest)
+                    r.push_back({T("QUITTER LA PARTIE", "LEAVE GAME"), "", true, [] { coop::leaveLobby(); g_menuOpen = false; }, nullptr,
+                                 T("Tu quittes la partie et le lobby. Tes armes te sont rendues.", "You leave the game and the lobby. Your weapons are given back.")});
+                else
+                    r.push_back({T("ARR\xC3\x8ATER LA PARTIE", "STOP GAME"), "", true, [] { stopMode("menu"); g_menuOpen = false; }, nullptr,
+                                 host ? T("Fin de la partie pour tout le monde, retour au lobby.", "Ends the game for everyone, back to the lobby.")
+                                      : T("Fin de la partie. Tes armes te sont rendues.", "Ends the game. Your weapons are given back.")});
+            }
         }
-        r.push_back({T("Boutique", "Shop"), ">", true, [] { g_page = 1; g_sel = 0; }});
-        if (playing()) r.push_back({T("Mes bonus", "My power-ups"), bonusCount() ? fmt("%d  >", bonusCount()) : ">", true, [] { g_page = 5; g_sel = 0; }});
-        if (playing() || g_phase == Phase::GameOver)
-            r.push_back({T("Arrêter le mode zombie", "Stop zombie mode"), "", true, [] { stopMode("menu"); g_menuOpen = false; }});
-        if (playing()) {
-            const int left = boxRoundsLeft();
-            Row b{T("Bo\xC3\xAEte myst\xC3\xA8re", "Mystery box"), left > 0 ? fmt(T("manche %d", "round %d"), g_boxNextRound) : money(kBoxPrice),
-                  left == 0 && g_money >= kBoxPrice, [] { openBox(); }};
-            r.insert(r.begin() + (r.empty() ? 0 : 1), b);
+        r.push_back({T("PARAM\xC3\x88TRES", "SETTINGS"), "", true, [] { go(P_SETTINGS); }, nullptr, T("Pseudo, personnage, langue.", "Nickname, character, language.")});
+        r.push_back({T("FERMER", "CLOSE"), "", true, [] { g_menuOpen = false; }});
+    } else if (g_page == P_LOBBY) {
+        if (host) {
+            r.push_back({T("CODE D'INVITATION", "INVITE CODE"), coop::g_code.empty() ? std::string(coop::g_upnp.state == net::Upnp::State::Working ? "\xE2\x80\xA6" : "\xE2\x80\x94") : coop::g_code,
+                         !coop::g_code.empty(), [] { copyText(coop::g_code, T("Code", "Code")); }, nullptr,
+                         T("Entr\xC3\xA9" "e : copier. Tes amis le tapent dans Rejoindre une partie.", "Enter: copy. Your friends type it in Join lobby.")});
+            if (!coop::g_vpnCode.empty())
+                r.push_back({T("CODE RADMIN", "RADMIN CODE"), coop::g_vpnCode, true, [] { copyText(coop::g_vpnCode, "Code Radmin VPN"); }, nullptr,
+                             T("Tes amis rejoignent ton r\xC3\xA9seau Radmin VPN, puis tapent ce code. Aucun port \xC3\xA0 ouvrir.",
+                               "Your friends join your Radmin VPN network, then type this code. No port to open.")});
+            r.push_back({T("CODE R\xC3\x89SEAU LOCAL", "LOCAL CODE"), coop::g_localCode.empty() ? std::string("\xE2\x80\x94") : coop::g_localCode,
+                         !coop::g_localCode.empty(), [] { copyText(coop::g_localCode, T("Code local", "Local code")); }, nullptr,
+                         T("M\xC3\xAAme maison (m\xC3\xAAme box) : marche sans ouvrir de port.", "Same home (same router): works without opening a port.")});
+            r.push_back({T("FERMER LE LOBBY", "CLOSE LOBBY"), "", !running(), [] { coop::leaveLobby(); go(P_MAIN); }, nullptr,
+                         T("Renvoie tout le monde et referme le port.", "Sends everyone away and closes the port.")});
+        } else if (guest) {
+            r.push_back({T("QUITTER LE LOBBY", "LEAVE LOBBY"), "", true, [] { coop::leaveLobby(); go(P_MAIN); }});
+        } else {
+            r.push_back({T("CR\xC3\x89" "ER UNE PARTIE", "CREATE LOBBY"), "", !running(), [] { coop::createLobby(); }, nullptr,
+                         T("Tu deviens l'h\xC3\xB4te. Un code \xC3\xA0 donner \xC3\xA0 tes amis (3 max).", "You become the host. A code to give to your friends (3 max).")});
+            r.push_back({T("REJOINDRE UNE PARTIE", "JOIN LOBBY"), "", !running(), [] { go(P_JOIN); startTyping(TY_CODE, ""); }, nullptr,
+                         T("Tape ou colle (Ctrl+V) le code de ton ami.", "Type or paste (Ctrl+V) your friend's code.")});
         }
-        r.push_back({T("Langue", "Language"), g_en ? "English" : "Fran\xC3\xA7" "ais", true, [] { g_en = !g_en; saveLanguage(); },
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
+    } else if (g_page == P_JOIN) {
+        r.push_back({g_typed + ((GetTickCount() / 450) % 2 ? "_" : " "), "", true, nullptr, nullptr,
+                     T("Entr\xC3\xA9" "e : rejoindre    Ctrl+V : coller    \xC3\x89" "chap : annuler", "Enter: join    Ctrl+V: paste    Esc: cancel")});
+    } else if (g_page == P_NICK) {
+        r.push_back({g_typed + ((GetTickCount() / 450) % 2 ? "_" : " "), "", true, nullptr, nullptr,
+                     T("Ton pseudo, vu par les autres joueurs. Entr\xC3\xA9" "e : valider.", "Your nickname, seen by the other players. Enter: confirm.")});
+    } else if (g_page == P_SETTINGS) {
+        r.push_back({T("PSEUDO", "NICKNAME"), g_nick, true, [] { go(P_NICK); startTyping(TY_NICK, g_nick); }, nullptr,
+                     T("Enregistr\xC3\xA9 sur ce PC.", "Saved on this PC.")});
+        auto toggleLead = [](int) {
+            g_lead = 1 - g_lead;
+            savePlayer();
+            coop::sendInfo();
+        };
+        r.push_back({T("PERSONNAGE", "CHARACTER"), g_lead ? "Jason" : "Lucia", !running(), [toggleLead] { toggleLead(1); }, toggleLead,
+                     T("Le corps que les autres voient en coop.", "The body the other players see in co-op.")});
+        r.push_back({T("LANGUE", "LANGUAGE"), g_en ? "English" : "Fran\xC3\xA7" "ais", true, [] { g_en = !g_en; saveLanguage(); },
                      [](int) { g_en = !g_en; saveLanguage(); }});
-        r.push_back({T("Copier ma position", "Copy my position"), "", true, [] { copyPosition(); }});
-        r.push_back({T("Fermer", "Close"), "", true, [] { g_menuOpen = false; }});
-    } else if (g_page == 5) {
+        r.push_back({T("COPIER MA POSITION", "COPY MY POSITION"), "", true, [] { copyPosition(); }, nullptr,
+                     T("Pour ajouter une zone dans zones.txt.", "To add a zone to zones.txt.")});
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
+    } else if (g_page == P_BONUS) {
         for (int b = 0; b < B_COUNT; ++b) {
             if (g_bonusInv[b] <= 0) continue;
             const std::string dur = kBonus[b].ms > 0 ? fmt("%.0f s", kBonus[b].ms / 1000.0) : std::string(T("imm\xC3\xA9" "diat", "instant"));
             r.push_back({fmt("%s  x%d", bonusName(b), g_bonusInv[b]), dur, playing(), [b] { useBonus(b); }});
         }
         if (r.empty()) r.push_back({T("Aucun bonus pour l'instant", "No power-ups yet"), "", false, nullptr});
-        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
-    } else if (g_page == 2) {
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
+    } else if (g_page == P_MAP) {
         for (size_t i = 0; i < g_zones.size(); ++i)
-            r.push_back({g_zones[i].name, fmt("%.0f m", g_zones[i].radius), g_phase == Phase::Off, [i] {
-                             startMode(int(i));
-                             g_menuOpen = false;
+            r.push_back({g_zones[i].name, fmt("%.0f m", g_zones[i].radius), !running() && !guest, [i] {
+                             coop::setMap(int(i));
+                             go(P_MAIN);
                          }});
         if (g_zones.empty()) r.push_back({T("Aucune zone (zones.txt)", "No zones (zones.txt)"), "", false, nullptr});
-        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
     } else {
         for (ShopItem& it : g_shop) {
             Row row;
@@ -2516,7 +2817,7 @@ std::vector<Row> rows() {
             row.act = [p] { buy(*p); };
             r.push_back(row);
         }
-        r.push_back({T("Retour", "Back"), "<", true, [] { g_page = 0; g_sel = 0; }});
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
     }
     return r;
 }
@@ -2553,69 +2854,413 @@ float fade(uint64_t at, uint64_t inMs, uint64_t holdMs, uint64_t outMs) {
     return 0.f;
 }
 
+// Largeur approchee d'un texte (pas de mesure dans ViceHook) : pour le cadre de la ligne choisie.
+float textWidth(const std::string& s, float size, float perChar) {
+    int n = 0;
+    for (unsigned char c : s) n += (c & 0xC0) != 0x80;
+    return float(n) * size * perChar;
+}
+
+// Cadre a coins (comme les menus de lobby des modes zombie) autour de la ligne choisie.
+void bracket(float x, float y, float w, float h, uint32_t c) {
+    const float t = 0.0022f, arm = 0.012f, ty = t * 1.78f;
+    drawRect(x, y, t, h, c);
+    drawRect(x + w - t, y, t, h, c);
+    drawRect(x, y, arm, ty, c);
+    drawRect(x, y + h - ty, arm, ty, c);
+    drawRect(x + w - arm, y, arm, ty, c);
+    drawRect(x + w - arm, y + h - ty, arm, ty, c);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Interface : images fabriquees par tools\uibake.cpp (ZombieMode\ui), texte avec espacement des lettres quand le
+// ViceHook du mod est la (drawTextEx / measureText), sinon les polices de base.
+// ---------------------------------------------------------------------------------------------------------------
+namespace ui {
+enum Tex { BG, LOGO, BRUSH, BRUSH_DARK, BAND, EMBER, GRAD_H, GRAD_V, GRAD_UP, VIGNETTE, BLOOD, MAP, PANEL, GO_EN, GO_FR,
+           ICON0, ICON1, ICON2, ICON3, DIGIT0, DIGIT_O0 = DIGIT0 + 10, TEX_COUNT = DIGIT_O0 + 10 };
+int g_tex[TEX_COUNT];
+bool g_loaded = false;
+// fonts : 6 Bahnschrift light condensed, 7 semi-bold condensed, 8 Segoe UI black, 9 Ink Free, 10 regular condensed
+enum { F_LCOND = 6, F_SBCOND = 7, F_BLACK = 8, F_INK = 9, F_RCOND = 10 };
+constexpr float kAsp = 9.f / 16.f;  // hauteur -> largeur sur un ecran 16:9
+
+using TextExFn = void (*)(const char*, float, float, float, uint32_t, int, int, float);
+using MeasureFn = float (*)(const char*, float, int, float);
+TextExFn g_textEx = nullptr;
+MeasureFn g_measure = nullptr;
+
+void load() {
+    if (g_loaded) return;
+    g_loaded = true;
+    if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) {
+        g_textEx = reinterpret_cast<TextExFn>(GetProcAddress(vh, "drawTextEx"));
+        g_measure = reinterpret_cast<MeasureFn>(GetProcAddress(vh, "measureText"));
+    }
+    const char* names[] = {"bg_lobby", "logo", "brush_sel", "brush_dark", "brush_band", "ember", "grad_h", "grad_v", "grad_up", "vignette",
+                           "blood_edge", "map_card", "panel", "gameover_en", "gameover_fr", "icon_instakill", "icon_double",
+                           "icon_ammo", "icon_nuke"};
+    for (int i = 0; i < ICON3 + 1; ++i) g_tex[i] = createTexture(fmt("ZombieMode\\ui\\%s.png", names[i]).c_str());
+    for (int d = 0; d < 10; ++d) {
+        g_tex[DIGIT0 + d] = createTexture(fmt("ZombieMode\\ui\\digit_%d.png", d).c_str());
+        g_tex[DIGIT_O0 + d] = createTexture(fmt("ZombieMode\\ui\\digit_o_%d.png", d).c_str());
+    }
+    preloadTex(g_tex, TEX_COUNT);
+    logf("interface : %s, textes %s", g_tex[BG] >= 0 ? "images chargees" : "IMAGES ABSENTES (ZombieMode\\ui)",
+         g_textEx ? "avec espacement" : "sans espacement (ViceHook ancien)");
+}
+void img(int t, float x, float y, float w, float h, float a = 1.f) {
+    if (g_tex[t] >= 0 && a > 0.003f) drawImage(g_tex[t], x, y, w, h, std::min(1.f, a));
+}
+// Texte avec espacement (en em), ombre douce en option.
+void text(const std::string& s, float x, float y, float size, uint32_t c, int align, int font, float track = 0.f, bool shadow = false) {
+    if (s.empty() || !(c & 0xFF)) return;
+    auto one = [&](float dx, float dy, uint32_t col) {
+        if (g_textEx) g_textEx(s.c_str(), x + dx, y + dy, size, col, align, font, track);
+        else drawTextF(s.c_str(), x + dx, y + dy, size, col, align, font > 5 ? (font == F_LCOND ? F_LIGHT : F_BOLD) : font);
+    };
+    if (shadow) one(size * 0.05f * kAsp, size * 0.07f, withAlpha(0x000000C0, float(c & 0xFF) / 255.f));
+    one(0, 0, c);
+}
+float width(const std::string& s, float size, int font, float track = 0.f) {
+    if (g_measure) return g_measure(s.c_str(), size, font, track);
+    int n = 0;
+    for (unsigned char ch : s) n += (ch & 0xC0) != 0x80;
+    return float(n) * size * kAsp * (0.48f + track);
+}
+std::string upper(std::string s) {
+    for (char& c : s) c = char(toupper(uint8_t(c)));
+    return s;
+}
+bool g_still = false;  // captures hors du jeu : animations finies
+float ease(float t) {
+    if (g_still) return 1.f;
+    return 1.f - std::pow(1.f - std::clamp(t, 0.f, 1.f), 3.f);
+}
+// Ligne fine
+void hline(float x, float y, float w, uint32_t c, float th = 0.0016f) { drawRect(x, y, w, th, c); }
+void vline(float x, float y, float h, uint32_t c, float th = 0.0011f) { drawRect(x, y, th, h, c); }
+// Cadre a coins (seulement les angles)
+void corners(float x, float y, float w, float h, uint32_t c, float arm = 0.012f) {
+    const float t = 0.0016f, tx = t * kAsp * 1.05f, ax = arm * kAsp * 1.4f;
+    drawRect(x, y, ax, t, c), drawRect(x, y, tx, arm, c);
+    drawRect(x + w - ax, y, ax, t, c), drawRect(x + w - tx, y, tx, arm, c);
+    drawRect(x, y + h - t, ax, t, c), drawRect(x, y + h - arm, tx, arm, c);
+    drawRect(x + w - ax, y + h - t, ax, t, c), drawRect(x + w - tx, y + h - arm, tx, arm, c);
+}
+// Touche dessinee (« ENTRÉE », « ÉCHAP »…) suivie de son action.
+float keycap(float x, float y, const std::string& key, const std::string& what, float a = 1.f) {
+    const float size = 0.017f, kw = width(key, size, F_SBCOND, 0.08f) + 0.012f, kh = 0.03f;
+    const float pts[] = {x + 0.003f, y, x + kw - 0.003f, y, x + kw, y + 0.005f, x + kw, y + kh - 0.005f, x + kw - 0.003f, y + kh,
+                         x + 0.003f, y + kh, x, y + kh - 0.005f, x, y + 0.005f};
+    drawPoly(pts, 8, withAlpha(0xE9E2D0FF, 0.92f * a));
+    text(key, x + kw * 0.5f, y + 0.0055f, size, withAlpha(0x0A0708FF, a), 1, F_SBCOND, 0.08f);
+    text(what, x + kw + 0.008f, y + 0.0045f, 0.019f, withAlpha(0xD8D0C0FF, a), 0, F_RCOND, 0.04f, true);
+    return x + kw + 0.016f + width(what, 0.019f, F_RCOND, 0.04f) + 0.022f;
+}
+// Braises qui montent (positions tirees du temps, rien a garder en memoire).
+void embers(uint64_t t, int n, float alpha) {
+    for (int i = 0; i < n; ++i) {
+        const float h1 = float((i * 7919) % 1000) / 1000.f, h2 = float((i * 104729) % 1000) / 1000.f, h3 = float((i * 15485863) % 1000) / 1000.f;
+        const float period = 7000.f + 9000.f * h2;
+        const float ph = std::fmod(float(t) / period + h3, 1.f);
+        const float x = 0.08f + 0.9f * h1 + 0.03f * std::sin(ph * 9.f + h2 * 20.f) + 0.04f * ph;
+        const float y = 1.04f - ph * 0.85f;
+        const float s = (0.004f + 0.006f * h3) * (1.f - ph * 0.5f);
+        const float fl = 0.6f + 0.4f * std::sin(float(t) / (90.f + 60.f * h1) + h2 * 30.f);
+        const float a = alpha * fl * std::min(1.f, ph * 6.f) * std::min(1.f, (1.f - ph) * 3.f);
+        img(EMBER, x - s * kAsp, y - s, s * 2.f * kAsp, s * 2.f, a);
+    }
+}
+// Fond d'ecran du menu : l'image hors partie ; en partie le jeu reste visible, assombri (la minimap toujours cachee).
+void backdrop(bool live, float a) {
+    if (!live) {
+        img(BG, 0, 0, 1, 1, 1);
+        img(GRAD_H, 0, 0, 0.72f, 1, 0.92f);
+        img(GRAD_UP, 0, 0.55f, 1, 0.45f, 0.85f);
+        img(GRAD_V, 0, 0, 1, 0.3f, 0.55f);
+        img(VIGNETTE, 0, 0, 1, 1, 0.8f);
+    } else {
+        drawRect(0, 0, 1, 1, withAlpha(0x070405FF, 0.62f * a));
+        img(GRAD_H, 0, 0, 0.75f, 1, a);
+        img(GRAD_H, 0, 0, 0.42f, 1, a);  // deux fois : la minimap disparait
+        img(GRAD_UP, 0, 0.6f, 1, 0.4f, 0.8f * a);
+        img(VIGNETTE, 0, 0, 1, 1, 0.9f * a);
+    }
+}
+// Grand nombre fait des chiffres peints (manche). y = haut des chiffres, h = leur hauteur (les coulures depassent
+// dessous d'environ la moitie). Renvoie la largeur.
+float bigNumber(int v, float x, float y, float h, bool orange, int align, float a = 1.f) {
+    const std::string s = std::to_string(std::max(0, v));
+    // toile 200 x 334 : chiffre de 0.275 a 0.725 en largeur, de 0.21 a 0.70 en hauteur
+    const float ch = h / 0.49f, cw = ch * (200.f / 334.f) * kAsp, adv = cw * 0.5f;
+    const float total = adv * float(s.size() - 1) + cw * 0.45f;
+    float gx = align == 1 ? x - total * 0.5f : align == 2 ? x - total : x;
+    for (char c : s) {
+        img((orange ? DIGIT_O0 : DIGIT0) + (c - '0'), gx - cw * 0.275f, y - ch * 0.21f, cw, ch, a);
+        gx += adv;
+    }
+    return total;
+}
+}  // namespace ui
+
+// Couleurs des joueurs (liste, HUD d'equipe)
+constexpr uint32_t kSlotCol[4] = {0xD9222AFF, 0x4FB3A9FF, 0xE8A93AFF, 0x9C7BD8FF};
+
+int g_lastSel = -1, g_lastPage = -1;
+uint64_t g_selAt = 0, g_pageAt = 0, g_menuAt = 0;
+
+// Menu F4 en plein ecran.
 void drawMenu() {
+    ui::load();
+    using namespace ui;
     const std::vector<Row> r = rows();
     if (g_sel >= int(r.size())) g_sel = int(r.size()) - 1;
     if (g_sel < 0) g_sel = 0;
-    const float x = 0.035f, w = 0.27f, rowH = 0.034f;
-    float y = 0.22f;
-    hgrad(x, y, w, 0.07f, 0x000000FF, 0.95f, 0.82f);
-    drawRect(x, y, 0.004f, 0.07f, kRed);
-    txt(T("MODE ZOMBIE", "ZOMBIE MODE"), x + 0.016f, y + 0.009f, 0.046f, kRed, 0, F_IMPACT);
-    if (running()) txt(money(g_money), x + w - 0.01f, y + 0.022f, 0.026f, kGold, 2, F_BOLD);
-    y += 0.07f;
-    drawRect(x, y, w, 0.0025f, kBlood);
-    y += 0.0025f;
-    drawRect(x, y, w, 0.03f, 0x050505E8);
-    txt(g_page == 0   ? "MENU"
-        : g_page == 1 ? T("BOUTIQUE", "SHOP")
-        : g_page == 2 ? T("CHOIX DE LA ZONE", "CHOOSE A ZONE")
-        : g_page == 3 ? T("G\xC3\x89RER LES ZONES", "MANAGE ZONES")
-        : g_page == 5 ? T("MES BONUS", "MY POWER-UPS")
-                      : (g_edit >= 0 && g_edit < int(g_zones.size()) ? g_zones[size_t(g_edit)].name : std::string("ZONE")),
-        x + 0.016f, y + 0.006f, 0.019f, kGrey, 0, F_BOLD, false);
-    if (g_page == 1) txt(T("PRIX", "PRICE"), x + w - 0.012f, y + 0.006f, 0.019f, kGrey, 2, F_BOLD, false);
-    y += 0.03f;
-    for (int i = 0; i < int(r.size()); ++i) {
-        const bool sel = i == g_sel;
-        drawRect(x, y, w, rowH, sel ? 0x4A080CEE : (i % 2 ? 0x0B0B0BDE : 0x101010DE));
-        if (sel) {
-            drawRect(x, y, 0.004f, rowH, kRed);
-            hgrad(x + 0.004f, y, w * 0.6f, rowH, 0xC81E26FF, 0.32f, 0.f);
-        }
-        const uint32_t col = !r[i].enabled ? 0x6E6A64FF : sel ? 0xFFFFFFFF : kBone;
-        txt(r[i].label, x + 0.016f, y + 0.0065f, 0.021f, col, 0, F_TEXT, false);
-        if (!r[i].right.empty()) {
-            const bool price = (r[i].right[0] >= '0' && r[i].right[0] <= '9') || r[i].right[0] == '$';
-            const uint32_t rc = r[i].adjust ? (sel ? kGold : kBone) : price ? (r[i].enabled ? kGold : 0xA83A3AFF) : kGrey;
-            txt(r[i].right, x + w - 0.012f, y + 0.0065f, 0.021f, rc, 2, F_BOLD, false);
-        }
-        y += rowH;
+    const uint64_t t = now();
+    if (g_page != g_lastPage) g_lastPage = g_page, g_pageAt = t, g_lastSel = -1;
+    if (g_sel != g_lastSel) g_lastSel = g_sel, g_selAt = t;
+    const bool guest = coop::isGuest(), host = coop::isHost(), lobby = guest || host;
+    const bool live = running();
+    const float open = ease(float(t - g_menuAt) / 260.f), pageIn = ease(float(t - g_pageAt) / 220.f);
+
+    backdrop(live, open);
+    embers(t / 33 * 33, live ? 10 : 26, (live ? 0.5f : 0.9f) * open);  // 30 images/s suffisent
+
+    // ---- en-tete ----
+    const float L = 0.055f;
+    img(LOGO, L - 0.008f, 0.026f + (1.f - open) * -0.02f, 0.17f, 0, open);
+    // joueur, en haut a droite
+    {
+        const float rx = 0.945f;
+        const std::string nick = g_nick.empty() ? std::string(T("JOUEUR", "PLAYER")) : upper(g_nick);
+        text(nick, rx, 0.05f, 0.03f, withAlpha(kBone, open), 2, F_SBCOND, 0.05f, true);
+        text(std::string(g_lead ? "JASON" : "LUCIA") + "   \xC2\xB7   " + (host ? T("H\xC3\x94TE", "HOST") : guest ? T("INVIT\xC3\x89", "GUEST") : "SOLO"),
+             rx, 0.086f, 0.016f, withAlpha(0xC9A79FFF, 0.85f * open), 2, F_RCOND, 0.18f);
+        text(fmt("v%s", kVersion), rx, 0.112f, 0.013f, withAlpha(0x8A8378FF, open), 2, F_LCOND, 0.12f);
+        vline(rx + 0.008f, 0.05f, 0.075f, withAlpha(kBlood, open), 0.0018f);
     }
-    drawRect(x, y, w, 0.028f, 0x050505E8);
-    drawRect(x, y, w, 0.0015f, 0xFFFFFF18);
-    const bool adj = g_sel >= 0 && g_sel < int(r.size()) && r[size_t(g_sel)].adjust;
-    txt(g_typing ? T("Tape le nom      Entr\xC3\xA9" "e  valider      \xC3\x89" "chap  annuler", "Type the name      Enter  confirm      Esc  cancel")
-        : adj    ? T("\xE2\x86\x90\xE2\x86\x92  r\xC3\xA9gler      \xE2\x86\x91\xE2\x86\x93  choisir", "\xE2\x86\x90\xE2\x86\x92  change      \xE2\x86\x91\xE2\x86\x93  select")
-                 : T("\xE2\x86\x91\xE2\x86\x93  choisir      Entr\xC3\xA9" "e  valider      Retour  revenir", "\xE2\x86\x91\xE2\x86\x93  select      Enter  confirm      Backspace  back"),
-        x + w / 2, y + 0.007f, 0.0155f, kGrey, 1, F_TEXT, false);
+
+    // ---- titre de la page ----
+    const char* page = g_page == P_SHOP       ? T("BOUTIQUE", "SHOP")
+                       : g_page == P_MAP      ? T("CARTE", "MAP SELECT")
+                       : g_page == P_BONUS    ? T("MES BONUS", "POWER-UPS")
+                       : g_page == P_LOBBY    ? T("PARAM\xC3\x88TRES DU LOBBY", "LOBBY SETTINGS")
+                       : g_page == P_JOIN     ? T("REJOINDRE UNE PARTIE", "JOIN A LOBBY")
+                       : g_page == P_SETTINGS ? T("PARAM\xC3\x88TRES", "SETTINGS")
+                       : g_page == P_NICK     ? T("TON PSEUDO", "YOUR NICKNAME")
+                       : live                 ? T("EN PARTIE", "IN GAME")
+                       : host                 ? T("LOBBY \xC2\xB7 H\xC3\x94TE", "LOBBY \xC2\xB7 HOST")
+                       : guest                ? T("LOBBY \xC2\xB7 INVIT\xC3\x89", "LOBBY \xC2\xB7 GUEST")
+                                              : T("SURVIE \xC2\xB7 SOLO", "SURVIVAL \xC2\xB7 SOLO");
+    const float ty = 0.245f;
+    drawRect(L, ty + 0.006f, 0.006f * kAsp * 1.6f, 0.012f, kRed);
+    text(page, L + 0.014f, ty, 0.021f, withAlpha(0xE04A4AFF, pageIn), 0, F_SBCOND, 0.22f);
+    hline(L, ty + 0.034f, 0.31f * pageIn, withAlpha(0xE9E2D0FF, 0.16f));
+
+    // ---- liste ----
+    const bool typing = g_page == P_JOIN || g_page == P_NICK;
+    const bool dense = r.size() > 7;
+    const float rowH = dense ? 0.041f : 0.056f, size = dense ? 0.026f : 0.036f, top = 0.3f, maxH = 0.62f - top;
+    const int vis = std::max(1, int(maxH / rowH));
+    if (g_sel < g_scroll) g_scroll = g_sel;
+    if (g_sel >= g_scroll + vis) g_scroll = g_sel - vis + 1;
+    g_scroll = std::clamp(g_scroll, 0, std::max(0, int(r.size()) - vis));
+    float y = top;
+    if (typing) {
+        // champ de saisie
+        const float fw = 0.33f, fh = 0.072f;
+        img(PANEL, L, y, fw, fh, 0.95f);
+        hline(L, y + fh - 0.002f, fw, kRed, 0.003f);
+        const std::string label = g_page == P_JOIN ? T("CODE D'INVITATION OU IP:PORT", "INVITE CODE OR IP:PORT") : T("PSEUDO", "NICKNAME");
+        text(label, L + 0.012f, y + 0.008f, 0.014f, 0xB89A92FFu, 0, F_RCOND, 0.2f);
+        const std::string& v = g_typed;
+        text(v, L + 0.012f, y + 0.026f, 0.034f, kBone, 0, g_page == P_JOIN ? F_RCOND : F_SBCOND, g_page == P_JOIN ? 0.12f : 0.03f);
+        const float cw = width(v, 0.034f, g_page == P_JOIN ? F_RCOND : F_SBCOND, g_page == P_JOIN ? 0.12f : 0.03f);
+        if ((t / 500) % 2) drawRect(L + 0.014f + cw, y + 0.03f, 0.0018f, 0.032f, kRed);
+        y += fh + 0.02f;
+        y += 0.04f;
+    } else {
+        for (int i = g_scroll; i < int(r.size()) && i < g_scroll + vis; ++i) {
+            const bool sel = i == g_sel;
+            const float stagger = ease(float(int64_t(t - g_pageAt) - int64_t(i - g_scroll) * 35) / 200.f);
+            const float ox = (1.f - stagger) * -0.02f;
+            const std::string label = upper(r[size_t(i)].label);
+            const float tw = width(label, size, F_SBCOND, 0.05f);
+            if (sel) {
+                const float grow = ease(float(t - g_selAt) / 150.f);
+                const float bw = (tw + 0.06f) * grow;
+                img(BRUSH, L - 0.018f, y - rowH * 0.06f, bw, rowH * 0.98f, 0.95f * stagger);
+                drawRect(L - 0.012f, y + rowH * 0.14f, 0.0022f, rowH * 0.66f, withAlpha(0xFFFFFFFF, stagger));
+            }
+            const uint32_t col = !r[size_t(i)].enabled ? 0x6A635CFFu : sel ? 0xFFFFFFFFu : 0xCFC6B6FFu;
+            text(label, L + ox + (sel ? 0.006f : 0.f), y + rowH * 0.16f, size, withAlpha(col, stagger), 0, F_SBCOND, 0.05f, true);
+            if (!r[size_t(i)].right.empty()) {
+                const std::string& rv = r[size_t(i)].right;
+                const bool price = (rv[0] >= '0' && rv[0] <= '9') || rv[0] == '$';
+                uint32_t rc = price ? (r[size_t(i)].enabled ? kGold : 0x9A3A3AFFu) : sel ? 0xFFFFFFFFu : 0xA9A091FFu;
+                std::string shown = r[size_t(i)].adjust && sel ? "\xE2\x80\xB9  " + upper(rv) + "  \xE2\x80\xBA" : upper(rv);
+                text(shown, L + 0.335f, y + rowH * (dense ? 0.22f : 0.26f), dense ? 0.02f : 0.022f, withAlpha(rc, stagger), 2, F_RCOND, 0.08f);
+            }
+            y += rowH;
+        }
+        if (g_scroll > 0) text("\xE2\x96\xB2", L + 0.345f, top - 0.004f, 0.013f, kGrey, 1, F_RCOND);
+        if (g_scroll + vis < int(r.size())) text("\xE2\x96\xBC", L + 0.345f, y - 0.018f, 0.013f, kGrey, 1, F_RCOND);
+        // aide de la ligne choisie
+        if (g_sel >= 0 && g_sel < int(r.size()) && !r[size_t(g_sel)].help.empty()) {
+            const float a = ease(float(t - g_selAt) / 200.f);
+            drawRect(L, y + 0.02f, 0.0016f, 0.022f, withAlpha(kRed, a));
+            text(r[size_t(g_sel)].help, L + 0.01f, y + 0.0215f, 0.0185f, withAlpha(0xB8AFA1FFu, a), 0, F_RCOND, 0.03f);
+            y += 0.05f;
+        }
+    }
+
+    // ---- carte de la zone (hors partie, pas pendant les longues listes) ----
+    if (!live && !dense) {
+        const float cx = L, cw = 0.235f, ch = cw * (520.f / 900.f) / kAsp, cy = std::max(0.648f, y + 0.03f);
+        const int zi = std::clamp(coop::g_map, 0, std::max(0, int(g_zones.size()) - 1));
+        std::string mapName = guest ? coop::g_mapName : (g_zones.empty() ? std::string() : g_zones[size_t(zi)].name);
+        const float rad = guest ? coop::g_mapRadius : (g_zones.empty() ? 0.f : g_zones[size_t(zi)].radius);
+        if (cy + ch < 0.91f) {
+            img(MAP, cx, cy, cw, ch, open);
+            img(GRAD_UP, cx, cy + ch * 0.45f, cw, ch * 0.55f, 0.85f * open);
+            corners(cx - 0.004f, cy - 0.007f, cw + 0.008f, ch + 0.014f, withAlpha(0xE9E2D0FF, 0.55f * open));
+            text(T("ZONE DE SURVIE", "SURVIVAL ZONE"), cx + 0.012f, cy + 0.012f, 0.013f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.25f);
+            text(mapName.empty() ? "\xE2\x80\x94" : upper(mapName), cx + 0.012f, cy + ch - 0.07f, 0.042f, withAlpha(kBone, open), 0, F_SBCOND, 0.03f, true);
+            if (rad > 0.f)
+                text(fmt(T("LEONIDA  \xC2\xB7  RAYON %.0f M", "LEONIDA  \xC2\xB7  %.0f M RADIUS"), rad), cx + 0.012f, cy + ch - 0.024f, 0.014f,
+                     withAlpha(0xC9BFAEFFu, open), 0, F_RCOND, 0.2f);
+        }
+    }
+
+    // ---- colonne de droite : escouade, ou bilan en solo pendant une partie ----
+    const float rx = 0.615f, rw = 0.33f;
+    int n = 0;
+    for (const coop::Mate& m : coop::g_mates) n += m.used;
+    if (!lobby) n = 1;
+    if (lobby || !live) {
+        text(T("ESCOUADE", "SQUAD"), rx, ty, 0.021f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.22f);
+        text(fmt("%d / 4", n), rx + rw, ty, 0.021f, withAlpha(kBone, open), 2, F_SBCOND, 0.12f);
+        hline(rx, ty + 0.034f, rw, withAlpha(0xE9E2D0FF, 0.16f));
+        float py = 0.3f;
+        for (int i = 0; i < net::kMaxPlayers; ++i) {
+            const coop::Mate& m = coop::g_mates[i];
+            const bool used = lobby ? m.used : i == 0;
+            const bool self = lobby ? i == coop::mySlot() : i == 0;
+            const float a = ease(float(int64_t(t - g_menuAt) - i * 60) / 260.f);
+            const float sh = 0.062f;
+            if (used) {
+                const std::string name = lobby ? m.name : (g_nick.empty() ? std::string(T("Toi", "You")) : g_nick);
+                img(PANEL, rx, py, rw, sh, 0.92f * a);
+                drawRect(rx, py, 0.0035f, sh, withAlpha(kSlotCol[i], a));
+                if (self) hgrad(rx, py, rw * 0.6f, sh, kSlotCol[i], 0.16f * a, 0.f);
+                text(std::to_string(i + 1), rx + 0.022f, py + 0.012f, 0.036f, withAlpha(kSlotCol[i], a), 1, F_LCOND);
+                text(upper(name), rx + 0.044f, py + 0.008f, 0.028f, withAlpha(self ? 0xFFFFFFFFu : kBone, a), 0, F_SBCOND, 0.04f, true);
+                const bool jason = self ? g_lead != 0 : m.lead != 0;
+                text(std::string(jason ? "JASON" : "LUCIA") + (i == 0 && lobby ? std::string("   \xC2\xB7   ") + T("H\xC3\x94TE", "HOST") : ""),
+                     rx + 0.044f, py + 0.04f, 0.0135f, withAlpha(0xB0A598FFu, a), 0, F_RCOND, 0.2f);
+                if (lobby && !self && m.fresh) {
+                    const char* st = m.dead ? T("\xC3\x80 TERRE", "DOWN") : T("EN JEU", "IN GAME");
+                    text(st, rx + rw - 0.012f, py + 0.022f, 0.015f, withAlpha(m.dead ? kRed : 0x8FD18FFFu, a), 2, F_SBCOND, 0.15f);
+                } else if (lobby && !live) {
+                    text(T("PR\xC3\x8AT", "READY"), rx + rw - 0.012f, py + 0.022f, 0.015f, withAlpha(0x8FD18FFFu, a), 2, F_SBCOND, 0.15f);
+                }
+            } else {
+                // place vide
+                const uint32_t lc = withAlpha(0xE9E2D0FF, 0.14f * a);
+                hline(rx, py, rw, lc, 0.0012f), hline(rx, py + sh - 0.0012f, rw, lc, 0.0012f);
+                vline(rx, py, sh, lc), vline(rx + rw - 0.0011f, py, sh, lc);
+                if (lobby) {
+                    const int dots = int((t / 380) % 4);
+                    text(std::string(T("RECHERCHE D'UN JOUEUR", "SEARCHING FOR PLAYER")) + std::string(size_t(dots), '.'), rx + 0.044f, py + 0.021f, 0.017f,
+                         withAlpha(0x8A8276FFu, a), 0, F_RCOND, 0.16f);
+                    for (int k = 0; k < 3; ++k) {
+                        const float pulse = 0.5f + 0.5f * std::sin(float(t) / 180.f - float(k) * 0.9f);
+                        drawRect(rx + 0.016f + float(k) * 0.007f, py + 0.028f, 0.0035f, 0.0062f, withAlpha(0xE8781EFFu, (0.25f + 0.75f * pulse) * a));
+                    }
+                } else {
+                    text(T("PLACE LIBRE", "OPEN SLOT"), rx + 0.044f, py + 0.021f, 0.017f, withAlpha(0x5E574EFFu, a), 0, F_RCOND, 0.16f);
+                }
+            }
+            py += sh + 0.01f;
+        }
+        // carte d'info sous l'escouade : code, connexion, ou solo
+        py += 0.02f;
+        const float bh = 0.115f;
+        img(PANEL, rx, py, rw, bh, 0.9f * open);
+        corners(rx, py, rw, bh, withAlpha(0xE9E2D0FF, 0.35f * open), 0.01f);
+        if (host) {
+            const bool waiting = coop::g_upnp.state.load() == net::Upnp::State::Working;
+            const std::string code = !coop::g_code.empty() ? coop::g_code : coop::g_vpnCode;
+            text(!coop::g_code.empty() ? T("CODE D'INVITATION", "INVITE CODE") : !code.empty() ? T("CODE RADMIN VPN", "RADMIN VPN CODE") : T("CODE D'INVITATION", "INVITE CODE"),
+                 rx + 0.016f, py + 0.014f, 0.014f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.25f);
+            text(code.empty() ? (waiting ? std::string(T("OUVERTURE DU PORT\xE2\x80\xA6", "OPENING PORT\xE2\x80\xA6")) : std::string("\xE2\x80\x94")) : code,
+                 rx + 0.016f, py + 0.035f, code.empty() ? 0.024f : 0.04f, withAlpha(kBone, open), 0, F_RCOND, code.empty() ? 0.1f : 0.14f, true);
+            text(T("PARAM\xC3\x88TRES DU LOBBY  \xE2\x80\xBA  ENTR\xC3\x89" "E POUR COPIER", "LOBBY SETTINGS  \xE2\x80\xBA  ENTER TO COPY"), rx + 0.016f, py + 0.088f, 0.0125f,
+                 withAlpha(0x9A9184FFu, open), 0, F_RCOND, 0.18f);
+        } else if (guest) {
+            text(T("CONNEXION", "CONNECTION"), rx + 0.016f, py + 0.014f, 0.014f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.25f);
+            text(coop::S.connected() ? (live ? T("EN PARTIE AVEC L'H\xC3\x94TE", "PLAYING WITH THE HOST") : T("EN ATTENTE DE L'H\xC3\x94TE", "WAITING FOR THE HOST"))
+                                     : T("CONNEXION\xE2\x80\xA6", "CONNECTING\xE2\x80\xA6"),
+                 rx + 0.016f, py + 0.038f, 0.03f, withAlpha(kBone, open), 0, F_SBCOND, 0.05f, true);
+            text(T("L'H\xC3\x94TE CHOISIT LA CARTE ET LANCE LA PARTIE", "THE HOST PICKS THE MAP AND STARTS"), rx + 0.016f, py + 0.088f, 0.0125f,
+                 withAlpha(0x9A9184FFu, open), 0, F_RCOND, 0.18f);
+        } else {
+            text(T("PARTIE SOLO", "SOLO GAME"), rx + 0.016f, py + 0.014f, 0.014f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.25f);
+            text(T("JOUE \xC3\x80 PLUSIEURS", "PLAY WITH FRIENDS"), rx + 0.016f, py + 0.038f, 0.03f, withAlpha(kBone, open), 0, F_SBCOND, 0.05f, true);
+            text(T("PARAM\xC3\x88TRES DU LOBBY  \xE2\x80\xBA  CR\xC3\x89" "ER UNE PARTIE", "LOBBY SETTINGS  \xE2\x80\xBA  CREATE LOBBY"), rx + 0.016f, py + 0.088f, 0.0125f,
+                 withAlpha(0x9A9184FFu, open), 0, F_RCOND, 0.18f);
+        }
+    } else {
+        // solo en partie : bilan
+        text(T("BILAN", "STATUS"), rx, ty, 0.021f, withAlpha(0xE04A4AFF, open), 0, F_SBCOND, 0.22f);
+        hline(rx, ty + 0.034f, rw, withAlpha(0xE9E2D0FF, 0.16f));
+        const float by = 0.3f;
+        text(T("MANCHE", "ROUND"), rx, by, 0.016f, 0xB0A598FFu, 0, F_RCOND, 0.25f);
+        bigNumber(std::max(1, g_round), rx, by + 0.035f, 0.1f, g_special, 0, open);
+        auto stat = [&](float yy, const char* k, const std::string& v, uint32_t c) {
+            text(k, rx + 0.14f, yy, 0.015f, 0xB0A598FFu, 0, F_RCOND, 0.25f);
+            text(v, rx + 0.14f, yy + 0.02f, 0.04f, c, 0, F_SBCOND, 0.03f, true);
+        };
+        stat(by + 0.01f, T("ARGENT", "CASH"), money(g_money), kGold);
+        stat(by + 0.09f, T("\xC3\x89LIMIN\xC3\x89S", "KILLS"), std::to_string(g_kills), kBone);
+    }
+
+    // ---- message du lobby ----
+    if (!coop::g_status.empty() && t - coop::g_statusAt < 15000) {
+        const float a = std::min(1.f, float(15000 - (t - coop::g_statusAt)) / 800.f) * open;
+        img(BRUSH_DARK, rx - 0.03f, 0.83f, rw + 0.04f, 0.055f, 0.95f * a);
+        text(coop::g_status, rx + rw, 0.845f, 0.018f, withAlpha(kBone, a), 2, F_RCOND, 0.03f);
+    }
+
+    // ---- pied de page ----
+    hline(L, 0.92f, 0.89f, withAlpha(0xE9E2D0FF, 0.1f * open));
+    float kx = L;
+    if (typing) {
+        kx = keycap(kx, 0.935f, T("ENTR\xC3\x89" "E", "ENTER"), T("Valider", "Confirm"), open);
+        kx = keycap(kx, 0.935f, "CTRL+V", T("Coller", "Paste"), open);
+        keycap(kx, 0.935f, T("\xC3\x89" "CHAP", "ESC"), T("Annuler", "Cancel"), open);
+    } else {
+        kx = keycap(kx, 0.935f, T("ENTR\xC3\x89" "E", "ENTER"), T("Choisir", "Select"), open);
+        kx = keycap(kx, 0.935f, T("\xC3\x89" "CHAP", "ESC"), g_page == P_MAIN ? T("Fermer", "Close") : T("Revenir", "Back"), open);
+        if (g_sel >= 0 && g_sel < int(r.size()) && r[size_t(g_sel)].adjust) keycap(kx, 0.935f, "\xE2\x86\x90 \xE2\x86\x92", T("Changer", "Change"), open);
+    }
+    if (host) {
+        const auto st = coop::g_upnp.state.load();
+        const char* nat = st == net::Upnp::State::Open ? T("UPNP : OUVERT", "UPNP: OPEN") : st == net::Upnp::State::Working ? "UPNP : \xE2\x80\xA6" : T("UPNP : FERM\xC3\x89", "UPNP: CLOSED");
+        text(fmt("%s   \xC2\xB7   PORT %d", nat, C.port), 0.945f, 0.942f, 0.0145f, withAlpha(0x9A9184FFu, open), 2, F_RCOND, 0.18f);
+    }
 }
 
 void drawVignette(float intensity) {
-    const float th = 0.011f, ax = 0.5625f;  // 16/9
-    for (int i = 0; i < 10; ++i) {
-        const uint32_t c = 0x8C0000FF & 0xFFFFFF00u;
-        const uint32_t a = uint32_t(255.f * std::clamp(intensity * 0.6f * (1.f - float(i) / 10.f), 0.f, 1.f));
-        if (!a) continue;
-        drawRect(0, float(i) * th, 1, th, c | a);
-        drawRect(0, 1.f - float(i + 1) * th, 1, th, c | a);
-        drawRect(float(i) * th * ax, 0, th * ax, 1, c | a);
-        drawRect(1.f - float(i + 1) * th * ax, 0, th * ax, 1, c | a);
-    }
+    ui::load();
+    ui::img(ui::BLOOD, 0, 0, 1, 1, std::clamp(intensity, 0.f, 1.f));
 }
 
 void drawHud() {
     if (!running()) return;
+    ui::load();
+    using namespace ui;
     const uint64_t t = now();
     const Ped pl = me();
     if (playing() && exists(pl)) {  // sang sur les bords quand la vie est basse
@@ -2625,118 +3270,141 @@ void drawHud() {
             drawVignette((0.45f - ratio) / 0.45f * (0.75f + 0.25f * std::sin(float(t % 100000) / 180.f)));
     }
 
-    // Manche : en haut a gauche
-    const float x = 0.028f, y = 0.03f;
+    // Manche : chiffres peints en haut a gauche
+    const float x = 0.03f, y = 0.025f;
     const bool special = g_special && g_round > 0;
     if (g_round > 0) {
-        uint32_t numCol = special ? kOrange : kBlood;
-        if (g_roundFxAt && t - g_roundFxAt < 3000 && std::sin(float(t - g_roundFxAt) / 70.f) > 0.f) numCol = 0xF4EFE6FF;
-        txt(T("MANCHE", "ROUND"), x + 0.003f, y, 0.02f, kGrey, 0, F_BOLD);
-        txt(std::to_string(g_round), x, y + 0.012f, 0.105f, numCol, 0, F_IMPACT);
-        const float y2 = y + 0.135f;
+        float a = 1.f;
+        if (g_roundFxAt && t - g_roundFxAt < 3000) a = 0.35f + 0.65f * (std::sin(float(t - g_roundFxAt) / 70.f) > 0.f ? 1.f : 0.f);
+        const float h = 0.1f, nw = bigNumber(g_round, x, y + 0.012f, h, special, 0, a);
+        const float lx = x + nw + 0.018f, y2 = y + 0.012f + h - (special ? 0.05f : 0.026f);
         if (g_phase == Phase::Wave) {
             const int left = g_toSpawn + aliveCount();
-            txt(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : "%d ZOMBIE%s", left, left > 1 ? "S" : ""), x + 0.003f, y2, 0.024f, kBone, 0, F_BOLD);
-            if (special) txt(specialName(tierOf(g_round)), x + 0.003f, y2 + 0.028f, 0.02f, kOrange, 0, F_BOLD);
+            drawRect(lx - 0.008f, y2 + 0.004f, 0.0018f, 0.02f, special ? kOrange : kRed);
+            text(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : "%d ZOMBIE%s", left, left > 1 ? "S" : ""), lx, y2, 0.022f, kBone, 0, F_SBCOND,
+                 0.12f, true);
+            if (special) text(upper(specialName(tierOf(g_round))), lx, y2 + 0.028f, 0.016f, kOrange, 0, F_SBCOND, 0.2f, true);
         } else if (g_phase == Phase::Intermission) {
             const int s = int((g_phaseUntil > t ? g_phaseUntil - t : 0) / 1000) + 1;
-            txt(fmt(T("PROCHAINE MANCHE  %d", "NEXT ROUND  %d"), s), x + 0.003f, y2, 0.022f, kBone, 0, F_BOLD);
+            drawRect(lx - 0.008f, y2 + 0.004f, 0.0018f, 0.02f, kRed);
+            text(fmt(T("PROCHAINE MANCHE  %d", "NEXT ROUND  %d"), s), lx, y2, 0.02f, kBone, 0, F_SBCOND, 0.14f, true);
         }
     } else if (g_phase == Phase::Preparing || g_phase == Phase::Intermission) {
-        txt(T("PR\xC3\x89PARATION", "GET READY"), x + 0.003f, y, 0.024f, kGrey, 0, F_BOLD);
+        text(T("PR\xC3\x89PARATION", "GET READY"), x, y + 0.01f, 0.026f, kBone, 0, F_SBCOND, 0.25f, true);
     }
 
-    // Argent : en bas a droite, avec les gains qui montent
+    // Argent : en bas a droite, sur un coup de pinceau, avec les gains qui montent
     static float shown = 0.f;
     shown += (float(g_money) - shown) * 0.18f;
     if (std::fabs(float(g_money) - shown) < 1.f) shown = float(g_money);
-    const float mx = 0.975f, my = 0.865f;
-    hgrad(mx - 0.2f, my - 0.006f, 0.205f, 0.064f, 0x000000FF, 0.f, 0.62f);
-    drawRect(mx + 0.002f, my - 0.006f, 0.003f, 0.064f, kRed);
-    txt(T("ARGENT", "CASH"), mx - 0.004f, my, 0.017f, kGrey, 2, F_BOLD);
-    txt(money(int(shown + 0.5f)), mx - 0.004f, my + 0.013f, 0.04f, kBone, 2, F_BOLD);
+    const float mx = 0.97f, my = 0.862f;
+    img(BRUSH_DARK, mx - 0.2f, my - 0.012f, 0.24f, 0.08f, 0.9f);
+    text(T("ARGENT", "CASH"), mx, my, 0.014f, 0xE04A4AFFu, 2, F_SBCOND, 0.3f);
+    text(money(int(shown + 0.5f)), mx, my + 0.016f, 0.042f, kBone, 2, F_SBCOND, 0.04f, true);
     for (const Popup& p : g_popups) {
         const uint64_t age = t - p.at;
         if (age >= 1400) continue;
         const float f = float(age) / 1400.f;
-        txt(p.text, mx - 0.03f + p.dx, my - 0.03f - 0.07f * f, 0.03f, withAlpha(p.color, f < 0.65f ? 1.f : (1.f - f) / 0.35f), 2, F_BOLD);
+        text(p.text, mx - 0.03f + p.dx, my - 0.03f - 0.07f * f, 0.03f, withAlpha(p.color, f < 0.65f ? 1.f : (1.f - f) / 0.35f), 2, F_SBCOND, 0.04f, true);
     }
     g_popups.erase(std::remove_if(g_popups.begin(), g_popups.end(), [&](const Popup& p) { return t - p.at >= 1400; }), g_popups.end());
 
-    // Bonus gagne : annonce au centre
+    // Bonus gagne : annonce au centre, avec son icone
     if (const float a = fade(g_bonusFxAt, 180, 2200, 700); a > 0.f) {
         const float pop = 1.f + 0.25f * std::max(0.f, 1.f - float(t - g_bonusFxAt) / 220.f);
-        hgrad(0.33f, 0.6f, 0.17f, 0.085f, 0x000000FF, 0.f, 0.7f * a);
-        hgrad(0.5f, 0.6f, 0.17f, 0.085f, 0x000000FF, 0.7f * a, 0.f);
-        txt(T("BONUS", "POWER-UP"), 0.5f, 0.606f, 0.02f, withAlpha(kGrey, a), 1, F_BOLD);
-        txt(bonusName(g_bonusFx), 0.5f, 0.626f, 0.038f * pop, withAlpha(kToxic, a), 1, F_IMPACT);
-        txt(fmt(T("F4  \xE2\x80\xBA  Mes bonus  (%d)", "F4  \xE2\x80\xBA  My power-ups  (%d)"), g_bonusInv[g_bonusFx]), 0.5f, 0.668f, 0.016f, withAlpha(kBone, 0.8f * a), 1, F_TEXT);
+        const float is = 0.075f * pop;
+        img(BAND, 0.33f, 0.6f, 0.34f, 0.1f, 0.95f * a);
+        img(ICON0 + g_bonusFx, 0.5f - is * kAsp * 0.5f, 0.53f - (pop - 1.f) * 0.03f, is * kAsp, is, a);
+        text(upper(bonusName(g_bonusFx)), 0.5f, 0.612f, 0.036f, withAlpha(kBone, a), 1, F_SBCOND, 0.06f, true);
+        text(fmt(T("F4  \xE2\x80\xBA  MES BONUS  (%d)", "F4  \xE2\x80\xBA  MY POWER-UPS  (%d)"), g_bonusInv[g_bonusFx]), 0.5f, 0.66f, 0.014f,
+             withAlpha(0xC9BFAEFFu, a), 1, F_RCOND, 0.2f);
     }
-    // Bonus en cours : a gauche, temps restant
+    // Bonus en cours : icones en bas au centre, qui clignotent a la fin
     {
-        float by = 0.255f;
+        int n = 0;
+        for (int b = 0; b < B_COUNT; ++b) n += bonusOn(BonusId(b));
+        const float is = 0.062f, gap = 0.012f, iw = is * kAsp;
+        float bx = 0.5f - (float(n) * iw + float(std::max(0, n - 1)) * gap) * 0.5f;
         for (int b = 0; b < B_COUNT; ++b) {
             if (!bonusOn(BonusId(b))) continue;
-            const float k = float(g_bonusLeft[b] / kBonus[b].ms);
             const int s = int((g_bonusLeft[b] + 999.0) / 1000.0);
-            const bool blink = s <= 5 && std::sin(float(t % 100000) / 90.f) < 0.f;
-            const uint32_t col = blink ? withAlpha(kToxic, 0.35f) : kToxic;
-            hgrad(x, by, 0.19f, 0.05f, 0x000000FF, 0.7f, 0.f);
-            drawRect(x, by, 0.003f, 0.05f, col);
-            txt(bonusName(b), x + 0.01f, by + 0.005f, 0.02f, col, 0, F_BOLD);
-            txt(fmt("%d s", s), x + 0.17f, by + 0.004f, 0.022f, kBone, 2, F_BOLD);
-            drawRect(x + 0.01f, by + 0.036f, 0.16f, 0.004f, 0xFFFFFF22u);
-            drawRect(x + 0.01f, by + 0.036f, 0.16f * k, 0.004f, col);
-            by += 0.058f;
+            const bool blink = s <= 5 && std::sin(float(t % 100000) / (s <= 2 ? 50.f : 90.f)) < 0.f;
+            img(ICON0 + b, bx, 0.855f, iw, is, blink ? 0.25f : 1.f);
+            text(fmt("%d", s), bx + iw * 0.5f, 0.92f, 0.017f, s <= 5 ? kRed : kBone, 1, F_SBCOND, 0.08f, true);
+            bx += iw + gap;
         }
     }
 
-
     // Annonces au centre
     if (const float a = fade(g_roundFxAt, 350, 2300, 900); a > 0.f) {
-        txt(special ? specialName(tierOf(g_round)) : T("MANCHE", "ROUND"), 0.5f, 0.24f, 0.036f, withAlpha(special ? kOrange : kBone, a), 1, F_BOLD);
-        txt(std::to_string(g_round), 0.5f, 0.275f, 0.17f, withAlpha(special ? kOrange : kBlood, a), 1, F_IMPACT);
+        text(special ? upper(specialName(tierOf(g_round))) : std::string(T("MANCHE", "ROUND")), 0.5f, 0.215f, 0.028f,
+             withAlpha(special ? kOrange : kBone, a), 1, F_SBCOND, 0.5f, true);
+        const float grow = 1.f + 0.12f * (1.f - ease(float(t - g_roundFxAt) / 500.f));
+        bigNumber(g_round, 0.5f, 0.27f - (grow - 1.f) * 0.06f, 0.13f * grow, special, 1, a);
     } else if (const float b = fade(g_endFxAt, 300, 1900, 800); b > 0.f) {
-        txt(fmt(T("MANCHE %d TERMIN\xC3\x89" "E", "ROUND %d COMPLETE"), g_round), 0.5f, 0.27f, 0.05f, withAlpha(kBone, b), 1, F_IMPACT);
-        txt(T("PRIME  +", "REWARD  +") + money(g_endBonus), 0.5f, 0.345f, 0.028f, withAlpha(0x7CE07CFF, b), 1, F_BOLD);
+        img(BAND, 0.27f, 0.255f, 0.46f, 0.14f, 0.9f * b);
+        text(fmt(T("MANCHE %d TERMIN\xC3\x89" "E", "ROUND %d COMPLETE"), g_round), 0.5f, 0.275f, 0.05f, withAlpha(kBone, b), 1, F_SBCOND, 0.06f, true);
+        text(T("PRIME  +", "REWARD  +") + money(g_endBonus), 0.5f, 0.345f, 0.022f, withAlpha(kGold, b), 1, F_SBCOND, 0.2f, true);
     } else if (t < g_bannerUntil) {
         const float c = std::min(1.f, float(g_bannerUntil - t) / 600.f);
-        txt(g_banner, 0.5f, 0.26f, 0.13f, withAlpha(kBlood, c), 1, F_IMPACT);
+        text(upper(g_banner), 0.5f, 0.25f, 0.11f, withAlpha(0xC8141EFFu, c), 1, F_SBCOND, 0.04f, true);
     }
 
     // Message en bas au centre
     if (const float a = fade(g_msgAt, 150, 3200, 600); a > 0.f && !g_msg.empty()) {
-        hgrad(0.28f, 0.795f, 0.22f, 0.042f, 0x000000FF, 0.f, 0.72f * a);
-        hgrad(0.50f, 0.795f, 0.22f, 0.042f, 0x000000FF, 0.72f * a, 0.f);
-        txt(g_msg, 0.5f, 0.803f, 0.023f, withAlpha(kBone, a), 1, F_TEXT);
+        const float w = std::min(0.8f, width(g_msg, 0.022f, F_RCOND, 0.03f) + 0.2f);
+        img(BAND, 0.5f - w * 0.5f, 0.785f, w, 0.06f, 0.92f * a);
+        text(g_msg, 0.5f, 0.8f, 0.022f, withAlpha(kBone, a), 1, F_RCOND, 0.03f, true);
     }
 
     // Fin de partie
     if (g_phase == Phase::GameOver && g_overAt) {
-        const float a = std::min(1.f, float(t - g_overAt) / 1200.f);
-        drawRect(0, 0, 1, 1, withAlpha(0x000000C8, a));
-        txt(T("PARTIE TERMIN\xC3\x89" "E", "GAME OVER"), 0.5f, 0.29f, 0.1f, withAlpha(kRed, a), 1, F_IMPACT);
-        if (!g_overWhy.empty()) txt(g_overWhy, 0.5f, 0.385f, 0.03f, withAlpha(kOrange, a), 1, F_BOLD);
-        txt(fmt(T("Tu as tenu jusqu'\xC3\xA0 la manche %d", "You held out until round %d"), g_round), 0.5f, 0.42f, 0.034f, withAlpha(kBone, a), 1, F_TEXT);
-        txt(fmt(T("%d \xC3\xA9limin\xC3\xA9s    \xC2\xB7    %s", "%d killed    \xC2\xB7    %s"), g_kills, money(g_money).c_str()), 0.5f, 0.47f, 0.026f, withAlpha(kGrey, a), 1, F_TEXT);
+        const float a = std::min(1.f, float(t - g_overAt) / 1200.f), a2 = ease(float(t - g_overAt) / 900.f - 0.4f);
+        drawRect(0, 0, 1, 1, withAlpha(0x060203E0, a));
+        img(VIGNETTE, 0, 0, 1, 1, a);
+        img(BLOOD, 0, 0, 1, 1, 0.55f * a);
+        const int go = g_en ? GO_EN : GO_FR;
+        const float gw = g_en ? 0.42f : 0.56f;
+        img(go, 0.5f - gw * 0.5f, 0.2f - (1.f - a2) * 0.02f, gw, 0, a2);
+        if (!g_overWhy.empty()) text(upper(g_overWhy), 0.5f, 0.43f, 0.02f, withAlpha(kOrange, a2), 1, F_SBCOND, 0.3f, true);
+        // trois chiffres
+        const float sy = 0.5f, cw = 0.16f;
+        const std::string vals[3] = {std::to_string(g_round), std::to_string(g_kills), money(g_money)};
+        const char* keys[3] = {T("MANCHE ATTEINTE", "ROUND REACHED"), T("\xC3\x89LIMIN\xC3\x89S", "KILLS"), T("ARGENT", "CASH")};
+        for (int i = 0; i < 3; ++i) {
+            const float b = ease(float(int64_t(t - g_overAt) - 900 - i * 150) / 400.f);
+            const float cx = 0.5f + float(i - 1) * cw;
+            text(vals[i], cx, sy, 0.06f, withAlpha(i == 0 ? 0xE04A4AFFu : kBone, b), 1, F_SBCOND, 0.02f, true);
+            text(keys[i], cx, sy + 0.075f, 0.014f, withAlpha(0xA99F90FFu, b), 1, F_RCOND, 0.3f);
+            if (i) vline(cx - cw * 0.5f, sy + 0.01f, 0.08f, withAlpha(0xE9E2D0FF, 0.18f * b));
+        }
     }
 
     // Hors de la zone : compte a rebours
     if (playing() && g_outSince) {
         const uint64_t gone = std::min(kOutMs, t - g_outSince);
         const int left = int((kOutMs - gone + 999) / 1000);
-        drawVignette(0.8f + 0.2f * std::sin(float(t % 100000) / 120.f));
-        hgrad(0.5f, 0.235f, 0.26f, 0.2f, 0x000000FF, 0.6f, 0.f);
-        txt(T("RETOURNE DANS LA ZONE", "GET BACK IN THE ZONE"), 0.5f, 0.24f, 0.042f, kRed, 1, F_IMPACT);
-        txt(fmt("%d", left), 0.5f, 0.29f, 0.1f, left <= 5 ? kRed : kBone, 1, F_IMPACT);
-        txt(T("sinon la partie est perdue", "or the game is lost"), 0.5f, 0.405f, 0.022f, kGrey, 1, F_TEXT);
+        drawVignette(0.75f + 0.25f * std::sin(float(t % 100000) / 120.f));
+        img(BAND, 0.29f, 0.22f, 0.42f, 0.075f, 0.9f);
+        text(T("RETOURNE DANS LA ZONE", "GET BACK IN THE ZONE"), 0.5f, 0.233f, 0.036f, 0xFF4A50FFu, 1, F_SBCOND, 0.1f, true);
+        bigNumber(left, 0.5f, 0.32f, 0.085f, left > 5, 1);
+        text(T("SINON LA PARTIE EST PERDUE", "OR THE GAME IS LOST"), 0.5f, 0.47f, 0.016f, kBone, 1, F_RCOND, 0.3f, true);
     }
 
-    // Teleportation : ecran noir le temps que le decor charge
+    // Teleportation : ecran de chargement le temps que le decor charge
     if (g_loading) {
-        drawRect(0, 0, 1, 1, 0x000000FF);
-        txt(g_phase == Phase::Stopping ? T("RETOUR", "RETURNING") : T("CHARGEMENT DE LA ZONE", "LOADING ZONE"), 0.5f, 0.44f, 0.05f, kRed, 1, F_IMPACT);
-        if (g_zone >= 0 && g_phase != Phase::Stopping) txt(g_zones[size_t(g_zone)].name, 0.5f, 0.51f, 0.028f, kBone, 1, F_TEXT);
+        img(BG, 0, 0, 1, 1, 1);
+        img(GRAD_UP, 0, 0.45f, 1, 0.55f, 1);
+        img(VIGNETTE, 0, 0, 1, 1, 0.8f);
+        embers(t, 18, 0.9f);
+        img(LOGO, 0.055f, 0.06f, 0.17f, 0);
+        const bool back = g_phase == Phase::Stopping;
+        text(back ? T("RETOUR", "RETURNING") : T("CHARGEMENT DE LA ZONE", "LOADING ZONE"), 0.055f, 0.8f, 0.016f, 0xE04A4AFFu, 0, F_SBCOND, 0.35f);
+        if (g_zone >= 0 && !back) text(upper(g_zones[size_t(g_zone)].name), 0.055f, 0.82f, 0.06f, kBone, 0, F_SBCOND, 0.03f, true);
+        // barre qui va et vient
+        const float p = std::fmod(float(t) / 1400.f, 1.f) * 1.3f, s0 = std::max(0.f, p - 0.3f), s1 = std::min(1.f, p);
+        hline(0.055f, 0.91f, 0.3f, 0xE9E2D022u, 0.003f);
+        if (s1 > s0) hline(0.055f + 0.3f * s0, 0.91f, 0.3f * (s1 - s0), kRed, 0.003f);
     }
 }
 
@@ -2756,31 +3424,49 @@ void handleKeys() {
             if (!repeat && (k == VK_RETURN || k == VK_ESCAPE || k == VK_BACK || k == VK_GAMEPAD_A || k == VK_GAMEPAD_B)) closeBox();
             continue;
         }
-        if (g_typing && g_menuOpen) {  // saisie du nom de la zone
+        if (g_typing && g_menuOpen) {  // saisie : code d'invitation ou pseudo
             if (repeat) continue;
+            const size_t maxLen = g_typeFor == TY_NICK ? 20 : 40;
+            const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && !(GetAsyncKeyState(VK_RMENU) & 0x8000);
             if (k == VK_RETURN) {
-                g_typing = false;
-                std::string name = trimmed(g_typed);
-                for (char& ch : name)
-                    if (ch == '|') ch = '/';
-                if (!name.empty() && g_edit >= 0 && g_edit < int(g_zones.size())) {
-                    g_zones[size_t(g_edit)].name = name;
-                    zonesChanged();
+                const std::string s = trimmed(g_typed);
+                if (g_typeFor == TY_CODE) {
+                    g_typing = false;
+                    play(S_SELECT);
+                    coop::joinLobby(s);
+                    go(P_LOBBY);
+                } else if (g_typeFor == TY_NICK) {
+                    if (s.empty()) {
+                        play(S_DENY);
+                        continue;
+                    }
+                    g_typing = false;
+                    g_nick = s;
+                    savePlayer();
+                    coop::sendInfo();
+                    play(S_SELECT);
+                    logf("pseudo : %s", g_nick.c_str());
+                    go(g_page == P_NICK && g_nickFirst ? P_MAIN : P_SETTINGS);
+                    if (g_nickFirst) g_nickFirst = false;
                 }
-                play(S_SELECT);
             } else if (k == VK_ESCAPE) {
                 g_typing = false;
+                if (g_page == P_NICK && g_nick.empty()) g_menuOpen = false;  // redemande a la prochaine ouverture
+                else go(g_page == P_JOIN ? P_LOBBY : g_page == P_NICK ? (g_nickFirst ? P_MAIN : P_SETTINGS) : P_MAIN);
             } else if (k == VK_BACK) {
                 while (!g_typed.empty() && (g_typed.back() & 0xC0) == 0x80) g_typed.pop_back();
                 if (!g_typed.empty()) g_typed.pop_back();
-            } else if (g_typed.size() < 40) {
+            } else if (ctrl && k == 'V') {
+                g_typed += pasteText();
+                if (g_typed.size() > maxLen) g_typed.resize(maxLen);
+            } else if (!ctrl && g_typed.size() < maxLen) {
                 BYTE ks[256] = {};
                 if (GetAsyncKeyState(VK_SHIFT) & 0x8000) ks[VK_SHIFT] = 0x80;
                 if (GetKeyState(VK_CAPITAL) & 1) ks[VK_CAPITAL] = 1;
                 if ((GetAsyncKeyState(VK_RMENU) & 0x8000)) ks[VK_CONTROL] = ks[VK_MENU] = 0x80;  // Alt Gr
                 wchar_t wc[4] = {};
                 const int n = ToUnicodeEx(k, MapVirtualKeyW(k, MAPVK_VK_TO_VSC), ks, wc, 4, 4, GetKeyboardLayout(0));
-                if (n == 1 && wc[0] >= 32) {
+                if (n == 1 && wc[0] >= 32 && !(g_typeFor == TY_NICK && wc[0] == L'|')) {
                     char u[8] = {};
                     const int len = WideCharToMultiByte(CP_UTF8, 0, wc, 1, u, sizeof(u), nullptr, nullptr);
                     g_typed.append(u, size_t(std::max(0, len)));
@@ -2790,9 +3476,15 @@ void handleKeys() {
         }
         if (int(k) == C.openKey) {
             g_menuOpen = !g_menuOpen;
+            g_menuAt = now();
             play(S_MOVE);
-            g_page = 0;
-            g_sel = 0;
+            go(P_MAIN);
+            g_typing = false;
+            if (g_menuOpen && g_nick.empty()) {  // premiere ouverture : choisir un pseudo
+                g_nickFirst = true;
+                go(P_NICK);
+                startTyping(TY_NICK, "");
+            }
             continue;
         }
         if (!g_menuOpen) continue;
@@ -2808,17 +3500,10 @@ void handleKeys() {
         if (k == VK_UP || k == VK_NUMPAD8 || k == VK_GAMEPAD_DPAD_UP) g_sel = (g_sel + n - 1) % n, play(S_MOVE);
         else if (k == VK_DOWN || k == VK_NUMPAD2 || k == VK_GAMEPAD_DPAD_DOWN) g_sel = (g_sel + 1) % n, play(S_MOVE);
         else if (k == VK_RETURN || k == VK_NUMPAD5 || k == VK_RIGHT || k == VK_GAMEPAD_A) {
-            if (g_sel < n && r[g_sel].act && (r[g_sel].enabled || g_page == 1)) play(S_SELECT), r[g_sel].act();  // en boutique, le refus explique pourquoi
+            if (g_sel < n && r[g_sel].act && (r[g_sel].enabled || g_page == P_SHOP)) play(S_SELECT), r[g_sel].act();  // en boutique, le refus explique pourquoi
         } else if (k == VK_BACK || k == VK_NUMPAD0 || k == VK_LEFT || k == VK_GAMEPAD_B || k == VK_ESCAPE) {
-            if (g_page == 4) {
-                g_page = 3;
-                g_sel = 0;
-            } else if (g_page != 0) {
-                g_page = 0;
-                g_sel = 0;
-            } else {
-                g_menuOpen = false;
-            }
+            if (g_page != P_MAIN) go(P_MAIN);
+            else g_menuOpen = false;
         }
     }
 }
@@ -2910,7 +3595,7 @@ void updatePause(uint64_t t) {
     static uint64_t last = 0;
     const uint64_t dt = last ? t - last : 0;
     last = t;
-    const bool want = playing() && (g_menuOpen || g_boxActive);
+    const bool want = playing() && (g_menuOpen || g_boxActive) && !coop::inGame();  // en coop, pas de pause
     if (want) {
         if (g_phase == Phase::Intermission) g_phaseUntil += dt;
         if (g_outSince) g_outSince += dt;
@@ -3180,12 +3865,956 @@ void drawBox(double t) {
 }
 
 void gameOver(const char*) {
+    if (g_phase == Phase::GameOver) return;
+    if (coop::hostGame()) coop::sendStop(true);
     g_phase = Phase::GameOver;
     g_phaseUntil = now() + 7000;
     g_overAt = now();
     g_outSince = 0;
     play(S_GAMEOVER);
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Coop (jusqu'a 4 joueurs, pair a pair, sans serveur : voir net.h)
+//
+// L'hote fait tourner la partie : manches, zombies (IA, PV), primes de fin de manche. Il envoie a chacun, 15 fois par
+// seconde, la position de tous les joueurs et de tous les zombies. Chaque autre joueur est une « marionnette » : un
+// PNJ invincible du meme personnage, pousse vers la position recue (vitesse + rattrapage, idee de LuzLink). Chez un
+// invite, chaque zombie est une copie qui suit l'original ; quand l'hote dit qu'un zombie vise ce joueur et qu'il est
+// tout pres, la copie attaque elle-meme (les coups font mal pour de vrai). Les tirs d'un invite sur une copie partent
+// chez l'hote (« j'ai touche le zombie 12, 1 balle dans la tete »), qui retire les PV et annonce la mort a tous ; la
+// prime va a celui qui a tue. Argent, boutique, boite et bonus restent a chaque joueur (la nuke passe par l'hote).
+// Un joueur mort revient a la manche suivante ; la partie est perdue quand tout le monde est a terre.
+// ---------------------------------------------------------------------------------------------------------------
+namespace coop {
+
+enum Msg : uint8_t { M_LOBBY = 1, M_START, M_PHASE, M_ZSPAWN, M_ZDEAD, M_ZGONE, M_HIT, M_NUKE, M_STOP, M_INFO };
+enum StateMsg : uint8_t { S_PLAYER = 1, S_WORLD = 2 };
+constexpr uint64_t kLeadKey[2] = {0x6B13B6B43F959856ull /* player_story000_00 : Lucia */,
+                                  0xFBF1DAE41545B75Dull /* player_story000_01 : Jason */};
+constexpr uint64_t kStateEvery = 66;  // 15 par seconde
+
+std::vector<std::vector<uint8_t>> g_pending;  // invite : phases recues pendant sa preparation
+std::vector<uint16_t> g_deadEarly;            // invite : zombies morts avant que leur copie existe
+uint64_t g_lastState = 0, g_lobbyAt = 0, g_allDownSince = 0;
+Vector3 g_myLast;
+uint64_t g_myLastAt = 0;
+Vector3 g_myVel;
+bool g_reviveDue = false, g_upnpSeen = false;
+int g_cash = 0;  // hote : prime de la manche finie, envoyee avec la phase suivante
+
+void status(const std::string& s) {
+    g_status = s;
+    g_statusAt = now();
+    logf("coop : %s", s.c_str());
+}
+
+std::string nameOf(int slot) {
+    if (slot >= 0 && slot < net::kMaxPlayers && !g_mates[slot].name.empty()) return g_mates[slot].name;
+    return fmt(T("Joueur %d", "Player %d"), slot + 1);
+}
+
+void sendLobby() {
+    if (!isHost()) return;
+    g_mates[0].used = true;
+    g_mates[0].name = g_nick;
+    g_mates[0].lead = uint8_t(g_lead);
+    net::Writer w;
+    w.u8(M_LOBBY);
+    int n = 0;
+    for (const Mate& m : g_mates) n += m.used;
+    w.u8(uint8_t(n));
+    for (int i = 0; i < net::kMaxPlayers; ++i)
+        if (g_mates[i].used) w.u8(uint8_t(i)).u8(g_mates[i].lead).str(g_mates[i].name);
+    const bool has = g_map >= 0 && g_map < int(g_zones.size());
+    w.str(has ? g_zones[size_t(g_map)].name : std::string()).f32(has ? g_zones[size_t(g_map)].radius : 0.f).u8(g_game ? 1 : 0);
+    S.sendReliable(-1, w.b);
+    g_lobbyAt = now();
+}
+
+void deletePuppet(Mate& m) {
+    removeBlip(m.blip);
+    if (m.puppet.valid()) deleteEntity(m.puppet);
+    m.puppet = Ped{};
+    m.shownWeapon = 0;
+    m.hidden = false;
+}
+
+void clearMates() {
+    for (Mate& m : g_mates) {
+        deletePuppet(m);
+        m = Mate{};
+    }
+}
+
+Vector3 startOffset() {
+    const int s = mySlot();
+    if (!inGame() || s == 0) return Vector3{};
+    const float a = 1.5708f * float(s);
+    return Vector3{2.5f * std::cos(a), 2.5f * std::sin(a), 0.f};
+}
+
+bool nearest(Vector3 from, Target* out) {
+    bool any = false;
+    float best = 1e9f;
+    const Ped p = me();
+    if (!g_down && exists(p) && !isDead(p)) {
+        out->ped = p;
+        out->pos = coords(p);
+        out->slot = mySlot();
+        best = dist(from, out->pos);
+        any = true;
+    }
+    if (!inGame()) return any;
+    for (int i = 0; i < net::kMaxPlayers; ++i) {
+        Mate& m = g_mates[i];
+        if (i == mySlot() || !m.used || !m.fresh || m.dead || !exists(m.puppet)) continue;
+        const Vector3 c = coords(m.puppet);
+        const float d = dist(from, c);
+        if (d < best) best = d, out->ped = m.puppet, out->pos = c, out->slot = i, any = true;
+    }
+    return any;
+}
+
+bool spawnCenter(Vector3* c) {
+    std::vector<Vector3> alive;
+    const Ped p = me();
+    if (!g_down && exists(p) && !isDead(p)) alive.push_back(coords(p));
+    for (int i = 0; i < net::kMaxPlayers; ++i) {
+        const Mate& m = g_mates[i];
+        if (i != mySlot() && m.used && m.fresh && !m.dead && exists(m.puppet)) alive.push_back(coords(m.puppet));
+    }
+    if (alive.empty()) return false;
+    *c = alive[std::uniform_int_distribution<size_t>(0, alive.size() - 1)(g_rng)];
+    return true;
+}
+
+// ---- lobby ----
+void createLobby() {
+    if (running() || S.role() != net::Session::Role::Off) return;
+    std::string err;
+    if (!S.host(uint16_t(C.port), g_nick, uint8_t(g_lead), &err)) {
+        status(fmt(T("Impossible de cr\xC3\xA9" "er la partie : %s", "Could not create the lobby: %s"), err.c_str()));
+        return;
+    }
+    clearMates();
+    g_game = false;
+    const uint32_t lip = net::localIp();
+    g_localCode = lip ? net::encodeInvite({lip, uint16_t(C.port), S.token()}) : std::string();
+    const uint32_t vip = net::vpnIp();
+    g_vpnCode = vip ? net::encodeInvite({vip, uint16_t(C.port), S.token()}) : std::string();
+    if (vip) logf("coop : adresse Radmin VPN %s", net::ipText(vip).c_str());
+    g_code.clear();
+    g_upnpSeen = false;
+    g_upnp.start(uint16_t(C.port));
+    if (g_map >= int(g_zones.size())) g_map = 0;
+    sendLobby();
+    status(T("Partie cr\xC3\xA9\xC3\xA9" "e. Ouverture du port sur ta box (UPnP)\xE2\x80\xA6", "Lobby created. Opening the port on your router (UPnP)\xE2\x80\xA6"));
+}
+
+void joinLobby(const std::string& code) {
+    if (running()) return;
+    net::Invite inv;
+    if (!net::decodeInvite(code, &inv)) {
+        status(T("Code invalide. Exemple : K7F2-9QXA-M3TD-04RB", "Invalid code. Example: K7F2-9QXA-M3TD-04RB"));
+        play(S_DENY);
+        return;
+    }
+    std::string err;
+    if (!S.join(inv, g_nick, uint8_t(g_lead), &err)) {
+        status(fmt(T("Connexion impossible : %s", "Could not connect: %s"), err.c_str()));
+        return;
+    }
+    clearMates();
+    g_game = false;
+    status(fmt(T("Connexion \xC3\xA0 %s\xE2\x80\xA6", "Connecting to %s\xE2\x80\xA6"), net::ipText(inv.ip).c_str()));
+}
+
+void leaveLobby() {
+    if (running()) stopMode("quitte le lobby");
+    const bool wasHost = isHost();
+    S.close();
+    endGame();
+    clearMates();
+    g_code.clear();
+    g_localCode.clear();
+    g_vpnCode.clear();
+    if (wasHost && g_upnp.state == net::Upnp::State::Open) g_upnp.stop();  // referme le port sur la box
+    status(T("Tu as quitt\xC3\xA9 le lobby.", "You left the lobby."));
+}
+
+void setMap(int i) {
+    if (i < 0 || i >= int(g_zones.size())) return;
+    g_map = i;
+    sendLobby();
+}
+
+void startGame() {
+    if (running() || g_zones.empty()) return;
+    if (g_map < 0 || g_map >= int(g_zones.size())) g_map = 0;
+    if (isGuest()) return;
+    if (isHost()) {
+        const Zone& z = g_zones[size_t(g_map)];
+        net::Writer w;
+        w.u8(M_START).str(z.name).f32(z.pos.x).f32(z.pos.y).f32(z.pos.z).f32(z.heading).f32(z.radius);
+        S.sendReliable(-1, w.b);
+        S.acceptJoins = false;
+        S.refuseText = "game in progress";
+        g_game = true;
+        g_cash = 0;
+        g_allDownSince = 0;
+        for (Mate& m : g_mates) m.fresh = false, m.dead = false;
+        sendLobby();
+        logf("coop : partie lancee pour %d joueurs, zone %s", S.count(), z.name.c_str());
+    }
+    startMode(g_map);
+}
+
+void sendInfo() {
+    if (isHost()) {
+        sendLobby();
+    } else if (isGuest() && S.connected()) {
+        net::Writer w;
+        w.u8(M_INFO).u8(uint8_t(g_lead)).str(g_nick);
+        S.sendReliable(0, w.b);
+    }
+}
+
+void endGame() {
+    const bool was = g_game;
+    g_game = false;
+    g_down = false;
+    g_reviveDue = false;
+    g_pending.clear();
+    g_deadEarly.clear();
+    for (Mate& m : g_mates) {
+        deletePuppet(m);
+        m.fresh = false;
+        m.dead = false;
+    }
+    if (isHost()) {
+        S.acceptJoins = true;
+        if (was) sendLobby();
+    }
+}
+
+void sendStop(bool over) {
+    net::Writer w;
+    w.u8(M_STOP).u8(over ? 1 : 0);
+    S.sendReliable(-1, w.b);
+}
+
+// ---- manches ----
+void phaseChanged() {
+    if (!hostGame()) return;
+    if (g_phase == Phase::Wave) g_reviveDue = g_down;
+    net::Writer w;
+    w.u8(M_PHASE).u8(g_phase == Phase::Wave ? 2 : 1).i32(g_round).u8(g_special ? 1 : 0);
+    w.u32(uint32_t(g_phaseUntil > now() ? g_phaseUntil - now() : 0)).i32(g_phase == Phase::Intermission ? g_cash : 0);
+    g_cash = 0;
+    S.sendReliable(-1, w.b);
+}
+
+void roundCash(int bonus) {
+    g_money += bonus;
+    popup(fmt("+%d", bonus), 0x7CE07CFF);
+    g_endFxAt = now();
+    g_endBonus = bonus;
+    play(S_ROUND_END);
+    g_cash = bonus;
+}
+
+void applyPhase(const std::vector<uint8_t>& msg) {
+    net::Reader r(msg);
+    r.u8();
+    const int phase = r.u8(), round = r.i32();
+    r.u8();
+    const uint32_t left = r.u32();
+    const int cash = r.i32();
+    if (r.bad || !running()) return;
+    if (phase == 2) {
+        deleteAllZombies();  // les corps de la manche precedente
+        g_deadEarly.clear();
+        startRound(round);
+        g_reviveDue = g_down;
+    } else {
+        if (cash > 0) roundCash(cash);
+        g_phase = Phase::Intermission;
+        g_phaseUntil = now() + left;
+    }
+}
+
+void prepared() {
+    std::vector<std::vector<uint8_t>> p;
+    p.swap(g_pending);
+    if (p.empty()) g_phaseUntil = now() + 15000;
+    for (const auto& m : p) applyPhase(m);
+}
+
+// ---- zombies ----
+Zombie* byZid(uint16_t zid) {
+    for (Zombie& z : g_z)
+        if (z.zid == zid) return &z;
+    return nullptr;
+}
+
+void zombieSpawned(const Zombie& z, uint64_t key) {
+    const Vector3 c = coords(z.ped);
+    net::Writer w;
+    w.u8(M_ZSPAWN).u16(z.zid).u64(key).u8(uint8_t(int8_t(z.species))).u8(z.runner ? 1 : 0);
+    w.f32(c.x).f32(c.y).f32(c.z).f32(vh::invoke<float>(id::GET_ENTITY_HEADING, z.ped));
+    S.sendReliable(-1, w.b);
+}
+
+void zombieKilled(const Zombie& z, int killer, int reward, bool head, bool nuke) {
+    net::Writer w;
+    w.u8(M_ZDEAD).u16(z.zid).u8(uint8_t(killer)).i32(reward).u8(head ? 1 : 0).u8(nuke ? 1 : 0);
+    S.sendReliable(-1, w.b);
+}
+
+void zombieGone(const Zombie& z) {
+    net::Writer w;
+    w.u8(M_ZGONE).u16(z.zid);
+    S.sendReliable(-1, w.b);
+}
+
+void sendHit(const Zombie& z, float units, bool head) {
+    net::Writer w;
+    w.u8(M_HIT).u16(z.zid).f32(units).u8(head ? 1 : 0).u8(bonusOn(B_DOUBLE) ? 1 : 0);
+    S.sendReliable(0, w.b);
+}
+
+void sendNuke() {
+    net::Writer w;
+    w.u8(M_NUKE);
+    S.sendReliable(0, w.b);
+}
+
+// Invite : creer la copie d'un zombie de l'hote (fibre de travail, la creation attend le jeu).
+void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos, float heading) {
+    post([=] {
+        if (!guestGame() || g_phase != Phase::Wave) return;
+        if (std::find(g_deadEarly.begin(), g_deadEarly.end(), zid) != g_deadEarly.end()) return;
+        if (!vh::invoke<bool>(id::HAS_MODEL_LOADED, key)) loadModel(key, 3000);
+        Zombie z;
+        z.species = species;
+        z.runner = runner;
+        z.zid = zid;
+        z.copy = true;
+        std::string why;
+        g_spawnBusy = true;
+        bool made = vspawn::ped(key, pos, heading, &z.ped, &why);
+        if (!made) made = spawnPed(key, pos, heading, &z.ped) && z.ped.valid();
+        g_spawnBusy = false;
+        if (!made || !exists(z.ped)) {
+            logf("coop : copie du zombie %u pas creee (%s)", zid, why.c_str());
+            return;
+        }
+        if (!guestGame() || g_phase != Phase::Wave) {
+            deleteEntity(z.ped);
+            return;
+        }
+        const Ped& p = z.ped;
+        vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
+        setHealth(p, kBuf);
+        z.lastHp = health(p);
+        antiKnockdown(p);
+        vh::invoke<void>(id::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, p, TRUE);
+        vh::invoke<void>(id::SET_PED_KEEP_TASK, p, TRUE);
+        vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 7, TRUE);
+        vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 43, TRUE);
+        vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
+        z.blip = addZombieBlip(p);
+        z.born = z.lastNear = z.netAt = now();
+        z.net = pos;
+        z.netHead = heading;
+        z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
+        if (Zombie* old = byZid(zid)) {  // deja la (message en double) : garder une seule copie
+            deleteEntity(z.ped);
+            (void)old;
+            return;
+        }
+        g_z.push_back(z);
+    });
+}
+
+void killCopy(uint16_t zid, int killer, int reward, bool head, bool nuke) {
+    if (killer == mySlot()) {
+        ++g_kills;
+        g_money += reward;
+        popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
+        if (!nuke && playing()) maybeDropBonus();
+    }
+    Zombie* z = byZid(zid);
+    if (!z) {
+        g_deadEarly.push_back(zid);
+        return;
+    }
+    if (z->diedAt && z->dead) return;  // deja a terre (tue par le jeu ici)
+    removeBlip(z->blip);
+    z->dead = true;
+    z->diedAt = now();
+    if (exists(z->ped)) {
+        if (nuke) vh::invoke<void>(id::START_ENTITY_FIRE, z->ped, 1.f, 0, 0), z->burnAt = now();
+        finishOff(z->ped);
+    }
+}
+
+void hostHit(int slot, uint16_t zid, float units, bool head, bool dbl) {
+    int idx = 0;
+    for (Zombie& z : g_z) {
+        ++idx;
+        if (z.zid != zid || z.copy) continue;
+        if (z.dead || !exists(z.ped)) return;
+        z.hp -= units;
+        ++z.hits;
+        if (z.hp <= 0.001f) killEnemy(z, head ? "tete" : "corps", true, idx, slot, dbl);
+        return;
+    }
+}
+
+void hostNuke(int slot) {
+    if (!playing()) return;
+    const uint64_t t = now();
+    int n = 0;
+    for (Zombie& z : g_z) {
+        if (z.dead || !exists(z.ped) || z.burnAt) continue;
+        vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
+        z.burnAt = t + uint64_t(frand(350.f, 2900.f));
+        z.burnBy = slot;
+        ++n;
+    }
+    g_nukeUntil = t + 4500;
+    play(S_B_NUKE);
+    notify(fmt(T("%s a lanc\xC3\xA9 une nuke !", "%s used a nuke!"), nameOf(slot).c_str()));
+    logf("coop : nuke de %s, %d ennemis en feu", nameOf(slot).c_str(), n);
+}
+
+// Pousse un PNJ vers une position recue : vitesse recue + rattrapage, teleporte s'il est trop loin.
+void drive(const Ped& p, Vector3 pos, Vector3 vel, float heading, uint64_t at, float snap) {
+    const float age = std::min(0.35f, float(now() - at) / 1000.f);
+    const Vector3 want{pos.x + vel.x * age, pos.y + vel.y * age, pos.z + vel.z * age};
+    const Vector3 cur = coords(p);
+    const Vector3 miss{want.x - cur.x, want.y - cur.y, want.z - cur.z};
+    if (std::sqrt(miss.x * miss.x + miss.y * miss.y) > snap || std::fabs(miss.z) > 4.f) {
+        vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, p, want, FALSE, FALSE, FALSE, -1.f);
+    } else {
+        Vector3 v{vel.x + miss.x * 3.f, vel.y + miss.y * 3.f, vel.z};
+        const float sp = std::sqrt(v.x * v.x + v.y * v.y);
+        if (sp > 11.f) v.x *= 11.f / sp, v.y *= 11.f / sp;
+        if (now() - at > 3000) v = Vector3{};  // plus de nouvelles : sur place
+        vh::invoke<void>(id::SET_ENTITY_VELOCITY, p, v);
+    }
+    vh::invoke<void>(id::SET_ENTITY_HEADING, p, heading);
+}
+
+void updateCopies() {
+    const Ped p = me();
+    if (!exists(p)) return;
+    const Vector3 c = coords(p);
+    const uint64_t t = now();
+    const bool alive = !g_down && !isDead(p);
+    for (Zombie& z : g_z) {
+        if (!z.copy || z.dead || !exists(z.ped) || z.frozen) continue;
+        const Vector3 zp = coords(z.ped);
+        const float d = dist(zp, c);
+        const bool attack = alive && z.target == mySlot() && d < 6.f;
+        if (attack) {  // l'hote dit qu'il nous vise et il est la : la copie attaque elle-meme
+            if (!z.engaged || t >= z.nextTask) {
+                vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
+                z.engaged = true;
+                z.nextTask = t + 2500;
+            }
+            const Vector3 m{z.net.x - zp.x, z.net.y - zp.y, 0.f};
+            if (std::sqrt(m.x * m.x + m.y * m.y) > 9.f) vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, z.ped, z.net, FALSE, FALSE, FALSE, -1.f);
+        } else {
+            if (z.engaged) {
+                vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
+                z.engaged = false;
+            }
+            drive(z.ped, z.net, z.netVel, z.netHead, z.netAt, 5.f);
+        }
+        if (z.species >= 0 && alive && d < 2.2f && t >= z.nextBite) {
+            const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
+            vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
+            z.nextBite = t + 1100;
+        }
+        if (z.species < 0 && t >= z.nextVoice && d < kHear && !g_zVoices.empty()) {
+            if (spatialVoices() < 10) {
+                const bool yell = d < 4.f && !g_zYells.empty() && frand(0.f, 1.f) < 0.35f;
+                const std::vector<Clip>& pool = yell ? g_zYells : g_zVoices;
+                const Clip& clip = pool[std::uniform_int_distribution<size_t>(0, pool.size() - 1)(g_rng)];
+                startVoice(clip, float(C.zombieVolume) / 100.f, true, z.ped, zp);
+                z.nextVoice = t + clip.ms + uint64_t(frand(1200.f, 4500.f) * (z.runner ? 0.6f : 1.f));
+            } else {
+                z.nextVoice = t + 800;
+            }
+        }
+    }
+    for (Zombie& z : g_z)  // les corps restent 6 s
+        if (z.copy && z.dead && z.diedAt && t - z.diedAt > 6000) {
+            deleteEntity(z.ped);
+            z.diedAt = 0;
+        }
+    g_z.erase(std::remove_if(g_z.begin(), g_z.end(), [](const Zombie& z) { return z.dead && z.diedAt == 0; }), g_z.end());
+}
+
+// ---- marionnettes des autres joueurs ----
+int addMateBlip(const Ped& p) {
+    static int styleIdx = -1;
+    static const char* kStyles[] = {"blip_style_friendly", "blip_style_partner", "blip_style_player", "blip_style_contact",
+                                    "blip_style_objective"};
+    for (int i = styleIdx >= 0 ? styleIdx : 0; i < int(std::size(kStyles)); ++i) {
+        int b = vh::invoke<int>(id::BLIP_ADD_FOR_COORDS, joaat(kStyles[i]), coords(p));
+        if (b == 0 || b == -1) {
+            if (styleIdx >= 0) break;
+            continue;
+        }
+        const int got = vh::invoke<int>(id::BLIP_SET_ATTACHED, b, p, int(0x48C76438u), 0, TRUE);
+        if (got != 0 && got != -1) b = got;
+        if (styleIdx != i) logf("coop : point des equipiers avec %s", kStyles[i]);
+        styleIdx = i;
+        return b;
+    }
+    return 0;
+}
+
+void spawnPuppet(int slot) {
+    Mate& m = g_mates[slot];
+    m.spawning = true;
+    post([slot] {
+        Mate& m = g_mates[slot];
+        const uint64_t key = kLeadKey[m.lead & 1];
+        if (!vh::invoke<bool>(id::HAS_MODEL_LOADED, key)) loadModel(key, 4000);
+        Ped p;
+        std::string why;
+        g_spawnBusy = true;
+        bool made = vspawn::ped(key, m.pos, m.heading, &p, &why);
+        if (!made) made = spawnPed(key, m.pos, m.heading, &p) && p.valid();
+        g_spawnBusy = false;
+        m.spawning = false;
+        if (!made || !exists(p)) {
+            if (++m.fails <= 3) logf("coop : corps de %s pas cree (%s)", m.name.c_str(), why.c_str());
+            return;
+        }
+        if (!inGame() || !m.used) {
+            deleteEntity(p);
+            return;
+        }
+        vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_INVINCIBLE, p, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_CAN_BE_DAMAGED, p, FALSE);
+        vh::invoke<void>(id::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, p, TRUE);
+        vh::invoke<void>(id::SET_PED_KEEP_TASK, p, TRUE);
+        vh::invoke<void>(id::SET_PED_CAN_RAGDOLL, p, FALSE);
+        vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
+        m.puppet = p;
+        m.blip = addMateBlip(p);
+        m.shownWeapon = 0;
+        logf("coop : corps de %s cree (%s)", m.name.c_str(), m.lead ? "Jason" : "Lucia");
+    });
+}
+
+void updatePuppets() {
+    for (int i = 0; i < net::kMaxPlayers; ++i) {
+        Mate& m = g_mates[i];
+        if (i == mySlot() || !m.used || !m.fresh) continue;
+        if (!m.puppet.valid()) {
+            if (!m.spawning && m.fails < 6 && running() && g_phase != Phase::Stopping) spawnPuppet(i);
+            continue;
+        }
+        if (!exists(m.puppet)) {  // efface par le jeu : on le refera
+            removeBlip(m.blip);
+            m.puppet = Ped{};
+            continue;
+        }
+        if (m.dead != m.hidden) {  // mort : il disparait jusqu'a son retour
+            m.hidden = m.dead;
+            vh::invoke<void>(id::SET_ENTITY_VISIBLE, m.puppet, m.dead ? FALSE : TRUE);
+            vh::invoke<void>(id::SET_ENTITY_COLLISION, m.puppet, m.dead ? FALSE : TRUE, FALSE, FALSE);
+        }
+        drive(m.puppet, m.pos, m.vel, m.heading, m.at, 6.f);
+        if (m.weapon && m.weapon != m.shownWeapon && !m.dead) {
+            m.shownWeapon = m.weapon;
+            const Ped p = m.puppet;
+            const uint32_t w = m.weapon;
+            post([p, w] {
+                if (exists(p)) giveWeapon(p, w, true);
+            });
+        }
+    }
+}
+
+// ---- etats (15 par seconde) ----
+void sendStates(uint64_t t) {
+    const Ped p = me();
+    if (!exists(p)) return;
+    const Vector3 c = coords(p);
+    if (g_myLastAt && t > g_myLastAt) {
+        const float dt = float(t - g_myLastAt) / 1000.f;
+        g_myVel = Vector3{(c.x - g_myLast.x) / dt, (c.y - g_myLast.y) / dt, (c.z - g_myLast.z) / dt};
+    }
+    g_myLast = c;
+    g_myLastAt = t;
+    const float h = vh::invoke<float>(id::GET_ENTITY_HEADING, p);
+    const int hp = std::clamp(health(p) * 100 / std::max(1, maxHealth(p)), 0, 100);
+    const bool dead = g_down || isDead(p);
+    alignas(16) uint64_t cur[2] = {};
+    const uint32_t weapon = vh::invoke<bool>(id::GET_CURRENT_PED_WEAPON, p, reinterpret_cast<uint64_t>(cur), 0, FALSE) ? uint32_t(cur[0]) : 0;
+    auto player = [&](net::Writer& w, int slot, Vector3 pos, Vector3 vel, float head, int hpv, bool dd, uint32_t wp) {
+        w.u8(uint8_t(slot)).f32(pos.x).f32(pos.y).f32(pos.z).f32(head).f32(vel.x).f32(vel.y).f32(vel.z).u8(uint8_t(hpv)).u8(dd ? 1 : 0).u32(wp);
+    };
+    net::Writer w;
+    if (isGuest()) {
+        w.u8(S_PLAYER);
+        player(w, mySlot(), c, g_myVel, h, hp, dead, weapon);
+        S.sendState(0, w.b);
+        return;
+    }
+    w.u8(S_WORLD).u16(uint16_t(std::max(0, g_toSpawn + aliveCount())));
+    int n = 1;
+    for (int i = 1; i < net::kMaxPlayers; ++i) n += g_mates[i].used && g_mates[i].fresh;
+    w.u8(uint8_t(n));
+    player(w, 0, c, g_myVel, h, hp, dead, weapon);
+    for (int i = 1; i < net::kMaxPlayers; ++i) {
+        const Mate& m = g_mates[i];
+        if (m.used && m.fresh) player(w, i, m.pos, m.vel, m.heading, m.hp, m.dead, m.weapon);
+    }
+    const size_t countAt = w.b.size();
+    w.u8(0);
+    int nz = 0;
+    for (Zombie& z : g_z) {
+        if (z.dead || z.copy || !exists(z.ped) || nz >= 30) continue;
+        const Vector3 zp = coords(z.ped);
+        if (z.lastPosAt && t > z.lastPosAt) {
+            const float dt = float(t - z.lastPosAt) / 1000.f;
+            z.netVel = Vector3{(zp.x - z.lastPos.x) / dt, (zp.y - z.lastPos.y) / dt, 0.f};
+        }
+        z.lastPos = zp;
+        z.lastPosAt = t;
+        w.u16(z.zid).f32(zp.x).f32(zp.y).f32(zp.z).f32(vh::invoke<float>(id::GET_ENTITY_HEADING, z.ped)).f32(z.netVel.x).f32(z.netVel.y).u8(uint8_t(z.target));
+        ++nz;
+    }
+    w.b[countAt] = uint8_t(nz);
+    S.sendState(-1, w.b);
+}
+
+void readPlayer(net::Reader& r, uint64_t t) {
+    const int slot = r.u8();
+    Vector3 pos, vel;
+    pos.x = r.f32(), pos.y = r.f32(), pos.z = r.f32();
+    const float h = r.f32();
+    vel.x = r.f32(), vel.y = r.f32(), vel.z = r.f32();
+    const int hp = r.u8();
+    const bool dead = r.u8() != 0;
+    const uint32_t weapon = r.u32();
+    if (r.bad || slot >= net::kMaxPlayers || slot == mySlot()) return;
+    Mate& m = g_mates[slot];
+    if (!m.used) return;
+    m.pos = pos, m.vel = vel, m.heading = h, m.hp = hp, m.dead = dead, m.weapon = weapon, m.at = t, m.fresh = true;
+}
+
+void onState(int from, const std::vector<uint8_t>& d, uint64_t t) {
+    net::Reader r(d);
+    const uint8_t type = r.u8();
+    if (type == S_PLAYER && isHost() && g_game) {
+        if (d.size() > 1 && d[1] == from) readPlayer(r, t);
+        return;
+    }
+    if (type != S_WORLD || !isGuest() || !g_game) return;
+    const int left = r.u16();
+    const int np = r.u8();
+    for (int k = 0; k < np && !r.bad; ++k) readPlayer(r, t);
+    const int nz = r.u8();
+    for (int k = 0; k < nz && !r.bad; ++k) {
+        const uint16_t zid = r.u16();
+        Vector3 pos, vel;
+        pos.x = r.f32(), pos.y = r.f32(), pos.z = r.f32();
+        const float h = r.f32();
+        vel.x = r.f32(), vel.y = r.f32();
+        const int target = r.u8();
+        if (r.bad) break;
+        if (Zombie* z = byZid(zid)) z->net = pos, z->netVel = vel, z->netHead = h, z->netAt = t, z->target = target;
+    }
+    if (g_phase == Phase::Wave) g_toSpawn = std::max(0, left - aliveCount());
+}
+
+// ---- messages fiables ----
+void onData(int from, const std::vector<uint8_t>& d) {
+    net::Reader r(d);
+    const uint8_t type = r.u8();
+    switch (type) {
+    case M_LOBBY: {
+        if (!isGuest()) return;
+        const int n = r.u8();
+        bool seen[net::kMaxPlayers] = {};
+        for (int k = 0; k < n && !r.bad; ++k) {
+            const int slot = r.u8();
+            const uint8_t lead = r.u8();
+            std::string name = r.str();
+            if (slot >= net::kMaxPlayers) continue;
+            seen[slot] = true;
+            Mate& m = g_mates[slot];
+            if (m.used && m.lead != lead) deletePuppet(m);  // autre personnage : nouveau corps
+            m.used = true, m.lead = lead, m.name = name;
+        }
+        for (int i = 0; i < net::kMaxPlayers; ++i)
+            if (!seen[i] && g_mates[i].used) deletePuppet(g_mates[i]), g_mates[i] = Mate{};
+        g_mapName = r.str();
+        g_mapRadius = r.f32();
+        r.u8();
+        return;
+    }
+    case M_INFO: {
+        if (!isHost() || from <= 0) return;
+        const uint8_t lead = r.u8();
+        const std::string name = r.str();
+        if (r.bad) return;
+        Mate& m = g_mates[from];
+        if (m.lead != lead) deletePuppet(m);
+        m.lead = lead;
+        if (!name.empty()) m.name = name;
+        sendLobby();
+        return;
+    }
+    case M_START: {
+        if (!isGuest() || running()) return;
+        Zone z;
+        z.name = r.str();
+        z.pos.x = r.f32(), z.pos.y = r.f32(), z.pos.z = r.f32();
+        z.heading = r.f32();
+        z.radius = r.f32();
+        if (r.bad) return;
+        int idx = -1;  // la zone de l'hote, meme si elle n'est pas dans nos zones.txt (pas enregistree)
+        for (size_t i = 0; i < g_zones.size(); ++i)
+            if (g_zones[i].name == z.name && dist(g_zones[i].pos, z.pos) < 1.f) idx = int(i);
+        if (idx < 0) {
+            g_zones.push_back(z);
+            idx = int(g_zones.size()) - 1;
+        }
+        g_game = true;
+        g_pending.clear();
+        g_deadEarly.clear();
+        for (Mate& m : g_mates) m.fresh = false, m.dead = false;
+        g_menuOpen = false;
+        logf("coop : l'hote lance la partie (zone %s)", z.name.c_str());
+        startMode(idx);
+        return;
+    }
+    case M_PHASE:
+        if (!guestGame()) return;
+        if (g_phase == Phase::Preparing) g_pending.push_back(d);
+        else applyPhase(d);
+        return;
+    case M_ZSPAWN: {
+        if (!guestGame()) return;
+        const uint16_t zid = r.u16();
+        const uint64_t key = r.u64();
+        const int species = int8_t(r.u8());
+        const bool runner = r.u8() != 0;
+        Vector3 pos;
+        pos.x = r.f32(), pos.y = r.f32(), pos.z = r.f32();
+        const float h = r.f32();
+        if (r.bad || g_phase != Phase::Wave) return;
+        spawnCopy(zid, key, species, runner, pos, h);
+        return;
+    }
+    case M_ZDEAD: {
+        if (!guestGame()) return;
+        const uint16_t zid = r.u16();
+        const int killer = r.u8();
+        const int reward = r.i32();
+        const bool head = r.u8() != 0, nuke = r.u8() != 0;
+        if (!r.bad) killCopy(zid, killer, reward, head, nuke);
+        return;
+    }
+    case M_ZGONE: {
+        if (!guestGame()) return;
+        if (Zombie* z = byZid(r.u16())) {
+            removeBlip(z->blip);
+            deleteEntity(z->ped);
+            z->dead = true;
+            z->diedAt = 0;
+        }
+        return;
+    }
+    case M_HIT: {
+        if (!hostGame() || from <= 0) return;
+        const uint16_t zid = r.u16();
+        const float units = r.f32();
+        const bool head = r.u8() != 0, dbl = r.u8() != 0;
+        if (!r.bad && units > 0.f && g_phase == Phase::Wave) hostHit(from, zid, units, head, dbl);
+        return;
+    }
+    case M_NUKE:
+        if (hostGame() && from > 0) hostNuke(from);
+        return;
+    case M_STOP: {
+        if (!guestGame()) return;
+        const bool over = r.u8() != 0;
+        if (over) {
+            g_overWhy = T("TOUTE L'\xC3\x89QUIPE EST TOMB\xC3\x89" "E", "THE WHOLE TEAM IS DOWN");
+            gameOver("");
+        } else {
+            notify(T("L'h\xC3\xB4te a arr\xC3\xAAt\xC3\xA9 la partie.", "The host stopped the game."));
+            stopMode("arrete par l'hote");
+        }
+        return;
+    }
+    default: return;
+    }
+}
+
+void onEvent(net::Event& e, uint64_t t) {
+    switch (e.kind) {
+    case net::Event::Join: {
+        Mate& m = g_mates[e.from];
+        deletePuppet(m);
+        m = Mate{};
+        m.used = true;
+        m.name = S.player(e.from).name;
+        m.lead = S.player(e.from).lead;
+        status(fmt(T("%s a rejoint la partie.", "%s joined the lobby."), m.name.c_str()));
+        play(S_SELECT);
+        sendLobby();
+        break;
+    }
+    case net::Event::Leave: {
+        const std::string n = nameOf(e.from);
+        deletePuppet(g_mates[e.from]);
+        g_mates[e.from] = Mate{};
+        status(fmt(T("%s est parti.", "%s left."), n.c_str()));
+        play(S_DENY);
+        sendLobby();
+        break;
+    }
+    case net::Event::Connected:
+        status(T("Connect\xC3\xA9 ! En attente de l'h\xC3\xB4te.", "Connected! Waiting for the host."));
+        play(S_SELECT);
+        sendInfo();
+        break;
+    case net::Event::Refused: {
+        const std::string why(e.data.begin(), e.data.end());
+        clearMates();
+        play(S_DENY);
+        if (why == "full") status(T("Partie pleine (4/4).", "Lobby full (4/4)."));
+        else if (why == "version") status(T("L'h\xC3\xB4te a une autre version du mod.", "The host has another version of the mod."));
+        else if (why == "game in progress") status(T("La partie a d\xC3\xA9j\xC3\xA0 commenc\xC3\xA9. R\xC3\xA9" "essaie apr\xC3\xA8s.", "The game already started. Try again after."));
+        else status(T("Pas de r\xC3\xA9ponse de l'h\xC3\xB4te. V\xC3\xA9rifie le code ; l'h\xC3\xB4te doit avoir le port ouvert (UPnP ou box).",
+                      "No answer from the host. Check the code; the host's port must be open (UPnP or router)."));
+        break;
+    }
+    case net::Event::Lost:
+        clearMates();
+        if (running() && g_game) {
+            notify(T("Connexion perdue avec l'h\xC3\xB4te : partie termin\xC3\xA9" "e.", "Lost the connection to the host: game over."));
+            stopMode("hote perdu");
+        }
+        endGame();
+        status(T("Connexion perdue avec l'h\xC3\xB4te.", "Lost the connection to the host."));
+        break;
+    case net::Event::Data: onData(e.from, e.data); break;
+    case net::Event::State: onState(e.from, e.data, t); break;
+    }
+}
+
+void update(uint64_t t) {
+    // UPnP fini : le code d'invitation pour Internet
+    const net::Upnp::State us = g_upnp.state.load();
+    if (isHost() && !g_upnpSeen && (us == net::Upnp::State::Open || us == net::Upnp::State::Failed)) {
+        g_upnpSeen = true;
+        logf("coop UPnP : %s", g_upnp.log.c_str());
+        if (us == net::Upnp::State::Open && g_upnp.externalIp && !net::isPrivate(g_upnp.externalIp)) {
+            g_code = net::encodeInvite({g_upnp.externalIp, uint16_t(C.port), S.token()});
+            status(T("Port ouvert. Donne ton code \xC3\xA0 tes amis.", "Port open. Give your code to your friends."));
+        } else if (us == net::Upnp::State::Open) {
+            status(T("Ta box est derri\xC3\xA8re une autre box (ou CGNAT) : seul le code r\xC3\xA9seau local marche.",
+                     "Your router sits behind another one (or CGNAT): only the local network code works."));
+        } else if (!g_vpnCode.empty()) {
+            status(T("UPnP d\xC3\xA9sactiv\xC3\xA9 sur ta box : donne le code Radmin VPN \xC3\xA0 tes amis.", "UPnP is off on your router: give your friends the Radmin VPN code."));
+        } else {
+            status(fmt(T("UPnP indisponible : ouvre le port UDP %d sur ta box, ou jouez en r\xC3\xA9seau local / VPN.",
+                         "UPnP unavailable: open UDP port %d on your router, or play over LAN / VPN."), C.port));
+        }
+    }
+    if (S.role() == net::Session::Role::Off) return;
+    S.poll(t);
+    for (net::Event& e : S.take()) onEvent(e, t);
+    if (S.role() == net::Session::Role::Off) return;
+    if (isHost() && t - g_lobbyAt > 3000) sendLobby();
+    if (inGame() && running() && t - g_lastState >= kStateEvery) {
+        g_lastState = t;
+        sendStates(t);
+    }
+    if (inGame() && running()) {
+        updatePuppets();
+        // De retour a la manche suivante
+        const Ped p = me();
+        if (g_down && g_reviveDue && playing() && exists(p) && !isDead(p) && !g_loading) {
+            g_down = false;
+            g_reviveDue = false;
+            post([] {
+                if (g_zone < 0 || g_zone >= int(g_zones.size())) return;
+                const Zone& z = g_zones[size_t(g_zone)];
+                const Vector3 off = startOffset();
+                teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
+                const Ped q = me();
+                setHealth(q, maxHealth(q));
+            });
+            notify(T("De retour dans la partie !", "Back in the fight!"));
+        }
+        // Hote : perdu quand tout le monde est a terre (2 s, le temps que les etats arrivent)
+        if (hostGame() && playing()) {
+            bool allDown = g_down || !exists(p) || isDead(p);
+            for (int i = 1; i < net::kMaxPlayers && allDown; ++i)
+                if (g_mates[i].used && !(g_mates[i].fresh && g_mates[i].dead)) allDown = false;
+            if (!allDown) g_allDownSince = 0;
+            else if (!g_allDownSince) g_allDownSince = t;
+            else if (t - g_allDownSince > 2000) {
+                g_allDownSince = 0;
+                logf("coop : toute l'equipe est a terre, manche %d", g_round);
+                g_overWhy = T("TOUTE L'\xC3\x89QUIPE EST TOMB\xC3\x89" "E", "THE WHOLE TEAM IS DOWN");
+                gameOver("");
+            }
+        }
+    }
+    S.flush(t);
+}
+
+// Equipiers : en haut a droite pendant une partie coop.
+void drawTeam() {
+    if (!inGame() || !running()) return;
+    ui::load();
+    using namespace ui;
+    float y = 0.03f;
+    const float x = 0.97f, w = 0.17f, h = 0.05f;
+    for (int i = 0; i < net::kMaxPlayers; ++i) {
+        const Mate& m = g_mates[i];
+        if (i == mySlot() || !m.used) continue;
+        const bool down = m.fresh && m.dead;
+        img(PANEL, x - w, y, w, h, 0.8f);
+        drawRect(x - 0.003f, y, 0.003f, h, down ? kRed : kSlotCol[i]);
+        text(std::to_string(i + 1), x - w + 0.012f, y + 0.009f, 0.03f, withAlpha(kSlotCol[i], down ? 0.4f : 1.f), 1, F_LCOND);
+        text(upper(m.name), x - w + 0.026f, y + 0.006f, 0.019f, down ? 0x8A857CFFu : kBone, 0, F_SBCOND, 0.04f, true);
+        if (down) {
+            const bool blink = (now() / 400) % 2;
+            text(T("\xC3\x80 TERRE", "DOWN"), x - w + 0.026f, y + 0.029f, 0.0135f, withAlpha(kRed, blink ? 1.f : 0.45f), 0, F_SBCOND, 0.25f);
+        } else {
+            // vie en 10 segments
+            const float bx = x - w + 0.026f, bw = w - 0.04f, seg = bw / 10.f;
+            const int full = int(std::ceil(float(std::clamp(m.hp, 0, 100)) / 10.f));
+            for (int s = 0; s < 10; ++s)
+                drawRect(bx + seg * float(s), y + 0.034f, seg - 0.0015f, 0.006f,
+                         s < full ? (m.hp < 35 ? kRed : 0xE9E2D0E6u) : 0xFFFFFF1Fu);
+        }
+        y += h + 0.008f;
+    }
+}
+
+}  // namespace coop
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
@@ -3269,6 +4898,7 @@ void mainFiber() {
         refreshBoxWeapons();
         handleKeys();
         const uint64_t t = now();
+        coop::update(t);
         if (running()) {
             const Ped p = me();
             holdWorldThisFrame();
@@ -3291,11 +4921,21 @@ void mainFiber() {
                 sweep(C.clearRadius, C.vehicleRadius, 16);
             }
             if (playing() && exists(p) && isDead(p)) {
-                logf("joueur mort a la manche %d", g_round);
-                gameOver("");
+                if (coop::inGame()) {  // coop : a terre jusqu'a la prochaine manche ; perdu quand tout le monde l'est
+                    if (!coop::g_down) {
+                        coop::g_down = true;
+                        g_outSince = 0;
+                        logf("joueur mort a la manche %d (coop : retour a la prochaine manche)", g_round);
+                        notify(T("Tu es mort. Tu reviens \xC3\xA0 la prochaine manche si un co\xC3\xA9quipier tient.",
+                                 "You died. You come back next round if a teammate holds on."));
+                    }
+                } else {
+                    logf("joueur mort a la manche %d", g_round);
+                    gameOver("");
+                }
             }
             // Limite de la zone : 20 s pour revenir dans le cercle.
-            if (playing() && g_zone >= 0 && exists(p) && !isDead(p)) {
+            if (playing() && g_zone >= 0 && exists(p) && !isDead(p) && !coop::g_down) {
                 const float gap = zoneGap(coords(p));
                 if (gap > g_zones[size_t(g_zone)].radius) {
                     static int lastTick = -1;
@@ -3309,10 +4949,15 @@ void mainFiber() {
                     if (left != lastTick && left <= 5 && left > 0) play(S_MOVE);
                     lastTick = left;
                     if (t - g_outSince >= kOutMs) {
-                        logf("hors zone depuis 20 s : partie perdue");
-                        g_overWhy = T("TU AS QUITT\xC3\x89 LA ZONE", "YOU LEFT THE ZONE");
                         g_outSince = 0;
-                        gameOver("zone");
+                        if (coop::inGame()) {  // coop : seul ce joueur tombe
+                            logf("hors zone depuis 20 s : joueur tue (coop)");
+                            setHealth(p, 0);
+                        } else {
+                            logf("hors zone depuis 20 s : partie perdue");
+                            g_overWhy = T("TU AS QUITT\xC3\x89 LA ZONE", "YOU LEFT THE ZONE");
+                            gameOver("zone");
+                        }
                     }
                 } else if (g_outSince) {
                     g_outSince = 0;
@@ -3324,24 +4969,26 @@ void mainFiber() {
             if (g_phase == Phase::Wave) trackHits();
             if (playing()) updateBonuses();
             if (running()) temper::guard(t);
-            if (g_phase == Phase::Wave && !g_paused && t >= nextZombies) {
-                nextZombies = t + 250;
-                updateZombies();
-                if (g_toSpawn <= 0 && aliveCount() == 0) {
-                    const int bonus = 100 * g_round * (g_special ? 3 : 1);
-                    g_money += bonus;
-                    logf("manche %d terminee, prime %d", g_round, bonus);
-                    popup(fmt("+%d", bonus), 0x7CE07CFF);
-                    g_endFxAt = t;
-                    g_endBonus = bonus;
-                    play(S_ROUND_END);
-                    g_phase = Phase::Intermission;
-                    g_phaseUntil = t + 12000;
+            if (coop::guestGame()) {
+                // Invite : l'hote decide des manches et des zombies ; ici les copies suivent ses positions.
+                if (g_phase == Phase::Wave) coop::updateCopies();
+            } else {
+                if (g_phase == Phase::Wave && !g_paused && t >= nextZombies) {
+                    nextZombies = t + 250;
+                    updateZombies();
+                    if (g_toSpawn <= 0 && aliveCount() == 0) {
+                        const int bonus = 100 * g_round * (g_special ? 3 : 1);
+                        logf("manche %d terminee, prime %d", g_round, bonus);
+                        coop::roundCash(bonus);
+                        g_phase = Phase::Intermission;
+                        g_phaseUntil = t + 12000;
+                        if (coop::hostGame()) coop::phaseChanged();
+                    }
                 }
-            }
-            if (g_phase == Phase::Intermission && t >= g_phaseUntil) {
-                deleteAllZombies();  // les corps de la manche precedente
-                startRound(g_round + 1);
+                if (g_phase == Phase::Intermission && t >= g_phaseUntil) {
+                    deleteAllZombies();  // les corps de la manche precedente
+                    startRound(g_round + 1);
+                }
             }
             if (g_phase == Phase::GameOver && t >= g_phaseUntil) stopMode("joueur mort");
         }
@@ -3353,6 +5000,7 @@ void mainFiber() {
         updateAudio();
         updateZoneBlips();
         drawHud();
+        coop::drawTeam();
         if (g_boxActive) {
             drawBox(nowMs());
             blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
@@ -3371,7 +5019,7 @@ void workerFiber() {
             std::function<void()> job = std::move(g_jobs.front());
             g_jobs.pop_front();
             job();
-        } else if (g_phase == Phase::Wave && !g_paused && g_toSpawn > 0 && aliveCount() < g_maxAlive && now() >= g_nextSpawn) {
+        } else if (g_phase == Phase::Wave && !g_paused && !coop::guestGame() && g_toSpawn > 0 && aliveCount() < g_maxAlive && now() >= g_nextSpawn) {
             spawnZombie();
             g_nextSpawn = now() + g_spawnEvery;
         }
@@ -3395,7 +5043,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         if (g_dir.size() > 10 && _wcsicmp(g_dir.c_str() + g_dir.size() - 10, L"\\.vise-hot") == 0) g_dir.resize(g_dir.size() - 10);
         vhopt::bind();
         g_log = _wfsopen((g_dir + L"\\ZombieMode.log").c_str(), L"w", _SH_DENYNO);
-        logf("ZombieMode 1.3.1 charge depuis %ls (%s)", g_dir.c_str(), vhopt::textFont ? "ViceHook complet" : "ViceHook sans polices, VISE ?");
+        logf("ZombieMode %s charge depuis %ls (%s)", kVersion, g_dir.c_str(), vhopt::textFont ? "ViceHook complet" : "ViceHook sans polices, VISE ?");
         loadConfig();
         loadSounds();
         loadZones();

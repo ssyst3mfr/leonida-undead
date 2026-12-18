@@ -88,6 +88,8 @@ def main():
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
     stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))
+    # interface : images faites par tools\uibake.cpp (rien du jeu)
+    shutil.copytree(os.path.join(ROOT, 'assets', 'ui'), os.path.join(dst, 'ZombieMode', 'ui'))
     # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
     os.makedirs(os.path.join(dst, 'ZombieMode', 'outils'))
     for f in PLAYER_TOOLS:

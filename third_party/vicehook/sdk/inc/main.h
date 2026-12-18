@@ -74,6 +74,11 @@ VH_API void drawRect(float x, float y, float w, float h, uint32_t rgba);
 VH_API void drawText(const char* utf8, float x, float y, float size, uint32_t rgba, int align);
 // Same with a font: 0 Segoe UI, 1 Impact, 2 Bahnschrift bold condensed, 3 Bahnschrift semi-condensed, 4 light.
 VH_API void drawTextFont(const char* utf8, float x, float y, float size, uint32_t rgba, int align, int font);
+// With letter spacing (tracking in ems); fonts 6-10: Bahnschrift light condensed, semi-bold condensed,
+// Segoe UI black, Ink Free, Bahnschrift regular condensed.
+VH_API void drawTextEx(const char* utf8, float x, float y, float size, uint32_t rgba, int align, int font, float tracking);
+// Width of that text as a fraction of the window's width.
+VH_API float measureText(const char* utf8, float size, int font, float tracking);
 VH_API void drawPoly(const float* xy, int n, uint32_t rgba);
 VH_API void drawLine(float x1, float y1, float x2, float y2, float width, uint32_t rgba);
 VH_API void beginMask(const uint8_t* alpha, int w, int h);

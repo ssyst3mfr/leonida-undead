@@ -6,8 +6,9 @@ INSTALLATION (VODKA)
   1. Ferme le jeu.
   2. Copie le CONTENU du dossier "mods" de cette archive dans le dossier "mods" a cote de vodka.exe
      (cree-le s'il n'existe pas). Accepte de remplacer ViceHook.dll si on te le demande.
-  3. Lance le jeu, charge ta partie, appuie sur F4.
-     Le mode est en anglais par defaut : F4 > Language > Francais (ou language=fr dans ZombieMode.ini).
+  3. Lance le jeu, charge ta partie, appuie sur F4 et choisis ton pseudo.
+     Le mode est en anglais par defaut : F4 > Settings > Language > Francais (ou language=fr dans ZombieMode.ini).
+  4. Carte : choisis la zone. Lancer : la partie commence.
 
   Autre runtime (VIctory, larp) : meme chose dans son dossier de mods
   (VIctory : %LOCALAPPDATA%\victory\mods).
@@ -26,6 +27,7 @@ FICHIERS
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
   mods\ZombieMode\         images de la boite mystere, sons, zones (zones.txt)
+  mods\ZombieMode\ui\      images du menu et du HUD (faites par le mod, rien du jeu)
   mods\ZombieMode\outils\  vrais modeles des armes dans la boite, rendus tout seuls (voir plus bas)
 
 VRAIS MODELES DES ARMES (automatique)
@@ -42,8 +44,19 @@ VRAIS MODELES DES ARMES (automatique)
 TOUCHES
   F4                     ouvrir / fermer le menu (modifiable dans ZombieMode.ini)
   Fleches haut / bas     choisir           Entree   valider
-  Retour arriere         revenir           Inser    recharger le mode (touche de ViceHook)
+  Echap / Retour arriere revenir           Inser    recharger le mode (touche de ViceHook)
+  Ctrl+V                 coller un code d'invitation
   Manette : croix directionnelle, A, B
+
+COOP (jusqu'a 4 joueurs, pair a pair, sans serveur ni service tiers)
+  Tout le monde doit avoir la v1.4.0.
+  Hote   : F4 > Parametres du lobby > Creer une partie. Envoie le code d'invitation a tes amis
+           (Entree sur un code le copie). Choisis la carte, puis Lancer.
+  Invite : F4 > Parametres du lobby > Rejoindre une partie, colle le code (Ctrl+V), Entree.
+  Le mod ouvre le port UDP 27420 sur la box de l'hote (UPnP). Si l'UPnP est coupe sur la box :
+  ouvre le port UDP 27420 vers le PC de l'hote, ou installez un VPN qui vous met sur le meme reseau
+  (ex. Radmin VPN) et utilisez le CODE RADMIN, ou le CODE LOCAL en reseau local.
+  Le pare-feu Windows peut demander d'autoriser le jeu : accepte (reseau prive).
 
 SONS
   Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.

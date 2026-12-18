@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <d2d1.h>
 #include <dwrite.h>
+#include <dwrite_1.h>
 #include <wincodec.h>
 
 #include <algorithm>
@@ -69,7 +70,35 @@ const FontStyle kFonts[] = {
     {L"Bahnschrift", DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STRETCH_SEMI_CONDENSED},  // 3 text condensed
     {L"Bahnschrift", DWRITE_FONT_WEIGHT_LIGHT, DWRITE_FONT_STRETCH_NORMAL},         // 4 light
     {L"Georgia", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL},            // 5 serif
+    {L"Bahnschrift", DWRITE_FONT_WEIGHT_SEMI_LIGHT, DWRITE_FONT_STRETCH_CONDENSED},  // 6 light condensed
+    {L"Bahnschrift", DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STRETCH_CONDENSED},   // 7 semi-bold condensed
+    {L"Segoe UI", DWRITE_FONT_WEIGHT_BLACK, DWRITE_FONT_STRETCH_NORMAL},             // 8 black
+    {L"Ink Free", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL},           // 9 handwriting
+    {L"Bahnschrift", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_CONDENSED},      // 10 regular condensed
 };
+
+// Size of the window last painted, for measureText (16:9 until the first paint).
+int g_viewW = 1920, g_viewH = 1080;
+
+// A text layout for an item, with letter spacing (tracking, in ems) when asked; null if DirectWrite says no.
+IDWriteTextLayout* textLayout(IDWriteFactory* dw, const std::wstring& s, int font, float px, float tracking, float maxW) {
+    const FontStyle& fs = kFonts[font >= 0 && font < int(std::size(kFonts)) ? font : 0];
+    IDWriteTextFormat* fmt = nullptr;
+    if (FAILED(dw->CreateTextFormat(fs.family, nullptr, fs.weight, DWRITE_FONT_STYLE_NORMAL, fs.stretch, px, L"fr-fr", &fmt)))
+        return nullptr;
+    fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    IDWriteTextLayout* lay = nullptr;
+    dw->CreateTextLayout(s.c_str(), UINT32(s.size()), fmt, maxW, px * 2, &lay);
+    fmt->Release();
+    if (lay && tracking != 0.f) {
+        IDWriteTextLayout1* l1 = nullptr;
+        if (SUCCEEDED(lay->QueryInterface(__uuidof(IDWriteTextLayout1), reinterpret_cast<void**>(&l1)))) {
+            l1->SetCharacterSpacing(0, tracking * px, 0, DWRITE_TEXT_RANGE{0, UINT32(s.size())});
+            l1->Release();
+        }
+    }
+    return lay;
+}
 
 std::mutex g_lock;
 std::vector<Item> g_building;   // script thread
@@ -460,8 +489,21 @@ void paint(ID2D1RenderTarget* rt, IDWriteFactory* dw, IWICImagingFactory* wic, c
             rt->FillRectangle(D2D1::RectF(it.x * w, it.y * h, (it.x + it.w) * w, (it.y + it.h) * h), brush);
             continue;
         }
-        IDWriteTextFormat* fmt = nullptr;
         float px = std::max(6.f, it.h * h);
+        if (it.w != 0.f) {  // with letter spacing: a text layout, the last letter's trailing space taken back
+            if (IDWriteTextLayout* lay = textLayout(dw, it.str, it.font, px, it.w, float(w) * 2.f)) {
+                DWRITE_TEXT_METRICS m{};
+                lay->GetMetrics(&m);
+                const float tw = m.widthIncludingTrailingWhitespace - it.w * px;
+                float x = it.x * w;
+                if (it.align == 1) x -= tw * 0.5f;
+                else if (it.align == 2) x -= tw;
+                rt->DrawTextLayout(D2D1::Point2F(x, it.y * h), lay, brush);
+                lay->Release();
+            }
+            continue;
+        }
+        IDWriteTextFormat* fmt = nullptr;
         const FontStyle& fs = kFonts[it.font >= 0 && it.font < int(std::size(kFonts)) ? it.font : 0];
         if (FAILED(dw->CreateTextFormat(fs.family, nullptr, fs.weight, DWRITE_FONT_STYLE_NORMAL, fs.stretch, px, L"fr-fr",
                                         &fmt)))
@@ -621,6 +663,8 @@ DWORD WINAPI overlayThread(void*) {
             dibH = h;
         }
         RECT all{0, 0, w, h};
+        g_viewW = w;
+        g_viewH = h;
         rt->BindDC(mem, &all);
         rt->BeginDraw();
         paint(rt, dw, wic, items, w, h, dibBits);
@@ -708,6 +752,32 @@ VH_API void drawTextFont(const char* utf8, float x, float y, float size, uint32_
     Item it{TEXT_, x, y, 0, size, rgba, align, wide(utf8)};
     it.font = font;
     g_building.push_back(std::move(it));
+}
+
+// drawTextFont with letter spacing: tracking in ems (0.1 = a tenth of the text size between letters). Fonts 6 to 10:
+// Bahnschrift light condensed, semi-bold condensed, Segoe UI black, Ink Free, Bahnschrift regular condensed.
+VH_API void drawTextEx(const char* utf8, float x, float y, float size, uint32_t rgba, int align, int font, float tracking) {
+    if (!utf8 || (rgba & 0xFF) == 0) return;
+    Item it{TEXT_, x, y, tracking, size, rgba, align, wide(utf8)};
+    it.font = font;
+    g_building.push_back(std::move(it));
+}
+
+// Width drawTextEx would give this text, as a fraction of the window's width (the window last painted).
+VH_API float measureText(const char* utf8, float size, int font, float tracking) {
+    if (!utf8 || !*utf8) return 0.f;
+    static IDWriteFactory* dw = nullptr;
+    if (!dw && FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dw))))
+        return 0.f;
+    const int vw = g_viewW, vh = g_viewH;
+    const float px = std::max(6.f, size * float(vh));
+    const std::wstring s = wide(utf8);
+    IDWriteTextLayout* lay = textLayout(dw, s, font, px, tracking, float(vw) * 4.f);
+    if (!lay) return 0.f;
+    DWRITE_TEXT_METRICS m{};
+    lay->GetMetrics(&m);
+    lay->Release();
+    return (m.widthIncludingTrailingWhitespace - tracking * px) / float(vw);
 }
 
 // Filled polygon, n points (x, y pairs in 0..1 of the window).
