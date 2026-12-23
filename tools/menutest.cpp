@@ -94,6 +94,69 @@ void mate(int i, const char* name, int lead) {
     coop::g_mates[i].name = name;
     coop::g_mates[i].lead = uint8_t(lead);
 }
+
+int g_bad = 0;
+#define CHECK(x) do { if (!(x)) ++g_bad, std::printf("ECHEC ligne %d : %s\n", __LINE__, #x); } while (0)
+
+std::string slurp(const std::wstring& path) {
+    std::string all;
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"rb") != 0 || !f) return all;
+    char b[4096];
+    for (size_t n; (n = fread(b, 1, sizeof(b), f)) > 0;) all.append(b, n);
+    fclose(f);
+    return all;
+}
+void spit(const std::wstring& path, const std::string& s) {
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"wb") == 0 && f) fwrite(s.data(), 1, s.size(), f), fclose(f);
+}
+
+// zones.txt : lecture de la difficulte, et ajout unique des cartes de la 1.5.0 a un fichier plus ancien.
+void zonesTest() {
+    wchar_t tmp[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring before = g_dir, dir = std::wstring(tmp) + L"undead-zones-test", file = dir + L"\\ZombieMode\\zones.txt";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    CreateDirectoryW((dir + L"\\ZombieMode").c_str(), nullptr);
+    const std::string shipped = slurp(L"dist\\zones.txt");  // lance depuis le dossier du projet
+    CHECK(!shipped.empty());
+    g_dir = dir;
+    spit(file, shipped);
+    loadZones();
+    const std::vector<Zone> want = g_zones;
+    CHECK(want.size() == 4 && slurp(file) == shipped);
+    CHECK(want.size() == 4 && want[0].diff == 0 && want[1].diff == 0 && want[2].diff == 0 && want[3].diff == 1);
+    CHECK(want.size() == 4 && want[3].name == "Zoo" && want[3].radius == 200.f && std::fabs(want[3].heading - 3.4f) < 1e-4f);
+    g_en = true;
+    CHECK(want.size() == 4 && zoneName(want[2].name) == "Port Area" && zoneName(want[3].name) == "Zoo");
+    g_en = false;
+    CHECK(want.size() == 4 && zoneName(want[2].name) == "Zone Portuaire" && zoneName(want[3].name) == "Zoo");
+    g_en = true;
+    auto same = [&] {
+        if (g_zones.size() != want.size()) return false;
+        for (size_t i = 0; i < want.size(); ++i)
+            if (g_zones[i].name != want[i].name || dist(g_zones[i].pos, want[i].pos) > 0.01f || g_zones[i].radius != want[i].radius ||
+                g_zones[i].diff != want[i].diff)
+                return false;
+        return true;
+    };
+    const std::string old = "# mes zones\r\nPrison | -2796.49, -2839.25, 12.11, 1.6 | 150\r\nJunkyard | -8043.38, 4269.49, 28.12, 4.1 | 275";
+    spit(file, old);
+    loadZones();
+    CHECK(same() && slurp(file).rfind(old, 0) == 0);  // rien d'efface
+    loadZones();
+    CHECK(same());  // pas ajoutees deux fois
+    saveZones();
+    loadZones();
+    CHECK(same());
+    DeleteFileW(file.c_str());
+    RemoveDirectoryW((dir + L"\\ZombieMode").c_str());
+    RemoveDirectoryW(dir.c_str());
+    g_dir = before;
+    g_zones.clear();
+    std::puts(g_bad ? "zones : DES TESTS ONT ECHOUE" : "zones : TOUT EST BON");
+}
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -102,6 +165,7 @@ int wmain(int argc, wchar_t** argv) {
     D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d);
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dw));
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
+    zonesTest();
     g_zones.push_back({"Vice Beach", {}, 0.f, 120.f});
     g_zones.push_back({"Port Gellhorn", {}, 0.f, 180.f});
     g_menuOpen = true;
@@ -193,5 +257,67 @@ int wmain(int argc, wchar_t** argv) {
     shot(out + L"\\18-loading.png", 2);
     g_loading = false;
     coop::S.close();
-    return 0;
+    // Choix de la carte, avec la difficulte
+    g_phase = Phase::Off;
+    g_zone = -1;
+    g_en = true;
+    g_menuOpen = true;
+    g_zones = {{"Prison", {}, 0.f, 150.f, 0}, {"Junkyard", {}, 0.f, 275.f, 0}, {"Port Area / Zone Portuaire", {}, 0.f, 200.f, 0}, {"Zoo", {}, 0.f, 200.f, 1}};
+    go(P_MAP);
+    g_sel = 3;
+    shot(out + L"\\19-maps.png");
+    coop::setMap(3);
+    go(P_MAIN);
+    g_en = false;
+    shot(out + L"\\20-map-medium-fr.png");
+    go(P_MAP);
+    g_sel = 2;
+    shot(out + L"\\22-maps-fr.png");
+    g_menuOpen = false;
+    g_zone = 3;
+    g_phase = Phase::Preparing;
+    g_loading = true;
+    shot(out + L"\\21-loading-medium.png", 2);
+    // Introduction : ciel, puis nom de la carte pendant le tour (l'image du jeu est derriere)
+    cine::g_step = cine::S_SKY;
+    cine::g_began = cine::g_from = now() - 2000;
+    shot(out + L"\\23-intro-sky.png", 2);
+    cine::g_step = cine::S_TOUR;
+    cine::g_from = now() - 3000;
+    shot(out + L"\\24-intro-tour.png", 2);
+    cine::g_step = cine::S_OFF;
+    // Degats a cote des zombies : position d'ecran donnee directement par le point
+    g_loading = false;
+    g_phase = Phase::Wave;
+    dmg::g_toScreen = [](Vector3 p, float* x, float* y) { *x = p.x, *y = p.y; return true; };
+    auto num = [](float x, float y, int v, bool gold, bool kill, int age, float lift) {
+        dmg::Num n{};
+        n.at.x = x, n.at.y = y, n.value = v, n.gold = gold, n.kill = kill, n.t = now() - age, n.lift = n.shown = lift;
+        dmg::g_nums.push_back(n);
+    };
+    num(0.40f, 0.42f, 30, false, false, 420, 0.076f);
+    num(0.40f, 0.42f, 30, false, false, 250, 0.038f);
+    num(0.40f, 0.42f, 30, false, false, 200, 0.f);
+    num(0.56f, 0.38f, 135, true, true, 230, 0.f);
+    num(0.70f, 0.45f, 60, false, false, 80, 0.f);
+    num(0.28f, 0.50f, 2467, true, false, 300, 0.f);
+    num(0.80f, 0.60f, 1589, false, true, 300, 0.f);
+    shot(out + L"\\25-damage.png", 2);
+    // Le nombre affiche est celui du mode, et le dernier coup est marque
+    dmg::g_nums.clear();
+    Zombie z{};
+    z.hp = 4.5f;
+    g_round = 1;
+    dmg::add(z, 1.f, false);
+    dmg::add(z, headUnits(z), true);
+    dmg::add(z, 1e6f, false);
+    CHECK(dmg::g_nums.size() == 3 && dmg::g_nums[0].value == 30 && !dmg::g_nums[0].kill && !dmg::g_nums[0].gold);
+    CHECK(dmg::g_nums.size() == 3 && dmg::g_nums[1].value == 135 && dmg::g_nums[1].kill && dmg::g_nums[1].gold);
+    CHECK(dmg::g_nums.size() == 3 && dmg::g_nums[2].value == 135 && dmg::g_nums[2].kill);
+    CHECK(dmg::g_nums.size() == 3 && dmg::g_nums[0].lift > dmg::g_nums[1].lift && dmg::g_nums[1].lift > dmg::g_nums[2].lift);
+    C.damageNumbers = false;
+    dmg::add(z, 1.f, false);
+    CHECK(dmg::g_nums.size() == 3);
+    std::puts(g_bad ? "degats : DES TESTS ONT ECHOUE" : "degats : TOUT EST BON");
+    return g_bad;
 }

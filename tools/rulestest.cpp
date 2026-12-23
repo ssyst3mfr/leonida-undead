@@ -77,6 +77,16 @@ int main() {
     CHECK(climb(true, 10.f, 10.f, 6.f) < 0.f && climb(true, 10.f, 10.5f, 6.f) > 2.f);  // plat, montee
     CHECK(climb(true, 10.f, 9.5f, 6.f) < -3.f);                                        // descente
     CHECK(climb(true, 10.f, 13.f, 6.f) == -1.5f && climb(false, 0.f, 0.f, 6.f) == -1.5f);  // mur, sol inconnu
+    // --- difficulte des cartes : en moyen, plus pres, mais jamais colle au joueur
+    const Range easy = spawnRange(0, false), medium = spawnRange(1, false), dogs = spawnRange(1, true);
+    CHECK(easy.lo == 20.f && easy.hi == 30.f && spawnRange(0, true).lo == 22.f && spawnRange(0, true).hi == 32.f);  // comme avant
+    CHECK(medium.lo < easy.lo && medium.hi < easy.hi && medium.lo >= 12.f && dogs.lo > medium.lo && dogs.hi < 25.f);
+    // --- jamais dans l'eau : quai a 5 m, mer a 0
+    CHECK(underWater(true, 0.f, -2.5f, 5.1f));    // fond du port
+    CHECK(!underWater(true, 0.f, 4.9f, 5.1f));    // le quai
+    CHECK(!underWater(true, 0.f, -0.2f, 1.f));    // 20 cm d'eau : on marche
+    CHECK(!underWater(false, 0.f, -2.5f, 5.1f));  // pas d'eau ici
+    CHECK(!underWater(true, 400.f, 4.f, 5.f));    // hauteur absurde : ignoree
     std::puts(g_bad ? "DES TESTS ONT ECHOUE" : "TOUT EST BON");
     return g_bad ? 1 : 0;
 }

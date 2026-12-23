@@ -1,3 +1,5 @@
-# Zones du mode zombie, une par ligne :   Nom | x, y, z, cap | rayon en metres
-Prison | -2796.49, -2839.25, 12.11, 1.6 | 150
-Junkyard | -8043.38, 4269.49, 28.12, 4.1 | 275
+# Zones du mode zombie, une par ligne :   Nom | x, y, z, cap | rayon en metres | difficulte (easy ou medium)
+Prison | -2796.49, -2839.25, 12.11, 1.6 | 150 | easy
+Junkyard | -8043.38, 4269.49, 28.12, 4.1 | 275 | easy
+Port Area / Zone Portuaire | 995.26, -397.96, 5.10, 1.8 | 200 | easy
+Zoo | 298.58, 477.43, 4.22, 3.4 | 200 | medium

@@ -24,6 +24,9 @@ cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\nettest.exe tools\nettest.cpp s
 echo === rulestest.exe (test des regles d'apparition hors du jeu) ===
 cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\rulestest.exe tools\rulestest.cpp || exit /b 1
 
+echo === introtest.exe (test de la camera d'introduction hors du jeu) ===
+cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\introtest.exe tools\introtest.cpp || exit /b 1
+
 echo === menutest.exe (images du menu F4 hors du jeu : build\menutest.exe dossier) ===
 if not exist build\mt mkdir build\mt
 cl %COMMON% /W1 /std:c++17 /EHsc /I%VH%\sdk\inc /Fobuild\mt\ /Fe:build\menutest.exe tools\menutest.cpp src\net.cpp ^

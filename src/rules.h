@@ -1,4 +1,4 @@
-// Regles d'apparition et de remplacement des ennemis (issue #8), sans appel au jeu : testees par tools\rulestest.cpp.
+// Regles d'apparition et de remplacement des ennemis (issue #8, difficulte des cartes), sans appel au jeu : testees par tools\rulestest.cpp.
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -28,6 +28,21 @@ inline bool pickGround(bool hasHigh, float high, bool hasLow, float low, float p
     }
     if (hasLow && std::fabs(low - playerZ) < 8.f) return *z = low, true;
     return false;
+}
+
+// Distance d'apparition (m) autour du joueur selon la difficulte de la carte : 0 facile, 1 moyen (plus pres).
+struct Range {
+    float lo, hi;
+};
+inline Range spawnRange(int difficulty, bool animal) {
+    const Range r = difficulty > 0 ? Range{14.f, 22.f} : Range{20.f, 30.f};
+    return animal ? Range{r.lo + 2.f, r.hi + 2.f} : r;
+}
+
+// Fond de l'eau (port, bassins) : de l'eau a l'air libre plus de 40 cm au-dessus de ce sol. Une hauteur d'eau
+// invraisemblable (bien au-dessus du joueur) est ignoree.
+inline bool underWater(bool hasWater, float water, float ground, float playerZ) {
+    return hasWater && water > ground + 0.4f && water < playerZ + 3.f;
 }
 
 struct Watch {

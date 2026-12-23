@@ -332,6 +332,16 @@ void textOutline(Raster& r, const std::wstring& s, float x, float baseline, cons
     col->Release();
 }
 
+// Lettres pleines, posees exactement comme textOutline.
+void textFill(Raster& r, const std::wstring& s, float x, float baseline, const wchar_t* fam, float px) {
+    IDWriteTextLayout* l = layout(s, fam, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, 0);
+    DWRITE_LINE_METRICS lm{};
+    UINT32 n = 0;
+    l->GetLineMetrics(&lm, 1, &n);
+    r.rt->DrawTextLayout(D2D1::Point2F(x, baseline - lm.baseline), l, r.white);
+    l->Release();
+}
+
 // ---- enregistrement ----
 void save(const Img& im, const wchar_t* name) {
     std::vector<uint8_t> px(size_t(im.w) * im.h * 4);
@@ -675,6 +685,42 @@ void bakeDigits() {
         }
 }
 
+// Degats affiches a cote de l'ennemi touche : chiffre epais, contour noir, blanc (corps) ou jaune (tete).
+// Toile 136 x 176, chiffre centre ; sa largeur est ecrite a la console (table kDmgW de zombie.cpp).
+void bakeDamage() {
+    const wchar_t* fam = L"Impact";
+    const float px = 150;
+    const int w = 136, h = 176;
+    for (int c = 0; c < 2; ++c)
+        for (int d = 0; d <= 9; ++d) {
+            const std::wstring s(1, wchar_t(L'0' + d));
+            // l'encre du chiffre, pour le centrer
+            Raster probe(w * 2, h * 2);
+            textOutline(probe, s, 60, 200, fam, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, 1.f);
+            const Mask ink = probe.done();
+            int x0 = ink.w, x1 = 0, y0 = ink.h, y1 = 0;
+            for (int y = 0; y < ink.h; ++y)
+                for (int x = 0; x < ink.w; ++x)
+                    if (ink.get(x, y) > 0.3f) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+            const float ox = 60 + (w - (x1 + x0 + 1)) * 0.5f, base = 200 + (h - (y1 + y0 + 1)) * 0.5f;
+            Raster edge(w, h), fill(w, h);
+            textOutline(edge, s, ox, base, fam, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, 22.f);
+            textFill(edge, s, ox, base, fam, px);
+            textFill(fill, s, ox, base, fam, px);
+            Mask me = edge.done(), mf = fill.done(), shade = me;
+            blur(shade, 5);
+            Img im(w, h);
+            paint(im, shade, hex(0x000000), 0.55f, 2, 4);
+            paint(im, me, hex(0x0B0B10));
+            const Col top = c ? hex(0xFFF27A) : hex(0xFFFFFF), bot = c ? hex(0xFFB400) : hex(0xC9D6E6);
+            paintFn(im, mf, [&](int, int y) { return lerp(top, bot, smooth(0.35f, 0.8f, float(y) / h)); });
+            wchar_t name[32];
+            swprintf(name, 32, L"%s_%d.png", c ? L"dmg_c" : L"dmg", d);
+            save(im, name);
+            if (!c) wprintf(L"dmg %d : encre %d x %d\n", d, x1 - x0 + 1, y1 - y0 + 1);
+        }
+}
+
 // Coup de pinceau (selection du menu, fonds de l'argent et des messages).
 void bakeBrush(const wchar_t* file, Col a, Col b, float alpha, uint32_t seed, bool both = false) {
     g_rng.seed(seed);
@@ -1008,6 +1054,7 @@ int wmain(int argc, wchar_t** argv) {
     if (want(L"logo")) bakeLogo();
     if (want(L"gameover")) bakeGameOver();
     if (want(L"digits")) bakeDigits();
+    if (want(L"damage")) bakeDamage();
     if (want(L"brush")) {
         bakeBrush(L"brush_sel.png", hex(0x8E0C12), hex(0xD2232B), 1.f, 3);
         bakeBrush(L"brush_dark.png", hex(0x000000), hex(0x120808), 0.82f, 9);
