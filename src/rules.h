@@ -1,0 +1,53 @@
+// Regles d'apparition et de remplacement des ennemis (issue #8), sans appel au jeu : testees par tools\rulestest.cpp.
+#pragma once
+#include <cmath>
+#include <cstdint>
+
+namespace rules {
+
+// Point peut-etre a l'ecran : cone de 55 degres autour de l'axe de la camera (large, les murs ne comptent pas).
+// Sans camera connue, on repond oui : on prefere garder un ennemi que le retirer sous les yeux du joueur.
+inline bool inView(bool camOk, const float cam[3], const float fwd[3], const float at[3]) {
+    if (!camOk) return true;
+    const float dx = at[0] - cam[0], dy = at[1] - cam[1], dz = at[2] - cam[2];
+    const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (len < 0.5f) return true;
+    return (dx * fwd[0] + dy * fwd[1] + dz * fwd[2]) / len > 0.5736f;  // cos 55
+}
+
+// Sol ou faire apparaitre un ennemi. `high` : premier sol en descendant de 15 m au-dessus du joueur ; `low` : en
+// descendant de 2 m au-dessus de lui. S'ils different, il y a un toit entre les deux : jamais dessus.
+// strict : terrain degage a la hauteur du joueur ; sinon le sol bas, jusqu'a 8 m d'ecart (terrain en pente).
+inline bool pickGround(bool hasHigh, float high, bool hasLow, float low, float playerZ, bool strict, float* z) {
+    if (strict) {
+        if (!hasHigh || std::fabs(high - playerZ) > 3.5f) return false;
+        if (hasLow && high - low > 1.5f) return false;       // sous un toit
+        if (!hasLow && high > playerZ + 2.f) return false;   // pente ou toit : on ne sait pas
+        *z = high;
+        return true;
+    }
+    if (hasLow && std::fabs(low - playerZ) < 8.f) return *z = low, true;
+    return false;
+}
+
+struct Watch {
+    uint64_t born = 0;
+    uint64_t lastNear = 0;  // derniere fois a moins de 25 m du joueur vise
+    uint64_t lastSeen = 0;  // derniere fois dans le champ de la camera
+    uint64_t lastHit = 0;   // derniere balle recue
+    uint64_t lastMove = 0;  // derniere fois qu'il a avance de plus de 1,5 m
+};
+
+// Refaire cet ennemi ailleurs ? Jamais quand on lui tire dessus, ni quand on le voit ou vient de le voir (sauf s'il
+// est immobile depuis 45 s : il est sans doute coince derriere un mur, et la manche ne finirait pas).
+// `hurry` : animal, ou derniers ennemis de la manche ; on n'attend pas 35 s qu'il se debloque.
+inline bool shouldRecycle(const Watch& w, uint64_t t, float d, bool hurry) {
+    if (w.lastHit && t - w.lastHit < 8000) return false;
+    const uint64_t away = t - w.lastNear, still = d > 6.f ? t - w.lastMove : 0;
+    if (still <= 45000 && w.lastSeen && t - w.lastSeen < 2500) return false;
+    if (d > 120.f) return true;
+    if (t - w.born <= (hurry ? 15000u : 50000u)) return false;
+    return away > (hurry ? 12000u : 35000u) || still > 12000;
+}
+
+}  // namespace rules

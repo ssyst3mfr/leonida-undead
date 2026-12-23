@@ -37,6 +37,7 @@
 #include "main.h"
 #include "nativecaller.h"
 #include "net.h"
+#include "rules.h"
 
 #include "weapons_table.inc"
 
@@ -252,7 +253,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.4.0";
+constexpr const char* kVersion = "1.4.1";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -1049,6 +1050,9 @@ struct Zombie {
     int lastHp = -1, blip = 0, hits = 0;
     uint64_t born = 0, diedAt = 0, nextTask = 0, lastNear = 0, nextBite = 0, nextVoice = 0;
     uint64_t burnAt = 0;  // nuke : en feu, tombe a ce moment
+    // Remplacement (rules.h) : derniere fois vu par la camera, touche par une balle, avance de plus de 1,5 m.
+    uint64_t lastSeen = 0, lastHit = 0, lastMove = 0;
+    Vector3 anchor;
     // Coop : numero commun a tous les joueurs. Chez l'hote, l'original (IA, PV) ; chez un invite, une copie qui suit
     // la position envoyee par l'hote et n'attaque que quand l'hote dit qu'elle vise ce joueur.
     uint16_t zid = 0;
@@ -1096,6 +1100,10 @@ Species g_species[] = {
     {"tigre", 0xE7F7F58DC54686D9ull, 3.5f, 1.25f, 0.13f, 500, true, 0},
 };
 enum { kDogs = 5, kCoyote = 5, kBoar = 6, kPanther = 7, kPantherBlack = 8, kBear = 9, kTiger = 10 };
+// Fauves et ours : jamais la tache de combat du jeu. Elle les fait sauter sur le joueur (prise avec un bouton a
+// marteler) et le tue d'un coup, quelle que soit sa vie (issue #8). Ils courent sur lui et mordent (morsure du mod).
+bool pounces(int sp) { return sp >= kPanther; }
+float biteRange(int sp) { return pounces(sp) ? 2.6f : 2.2f; }
 bool g_special = false;
 std::deque<int> g_queue;  // animaux encore a faire venir
 
@@ -1582,6 +1590,12 @@ void finishOff(const Ped& p) {
     if (health(p) > 0) setHealth(p, 0);
 }
 
+// Va vers sa proie : les animaux courent, les zombies marchent.
+void chase(Zombie& z, const Ped& target) {
+    const bool animal = z.species >= 0;
+    vh::invoke<void>(id::TASK_GO_TO_ENTITY, z.ped, target, -1, animal ? 1.2f : 1.5f, animal ? 3.0f : 1.0f);
+}
+
 void setupZombie(Zombie& z, const Ped& target) {
     const Ped& p = z.ped;
     vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);  // la creation async les laisse invisibles
@@ -1601,11 +1615,11 @@ void setupZombie(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 43, TRUE);  // DisableFleeFromCombat
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 8, FALSE);  // AlwaysFlee
     vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
-    if (z.runner) {
+    if (z.runner && z.species < 0) {
         vh::invoke<void>(id::TASK_COMBAT_PED, p, target, 0u, 0, 0, 0);
         z.engaged = true;
     } else {
-        vh::invoke<void>(id::TASK_GO_TO_ENTITY, p, target, -1, 1.5f, 1.0f);  // marche
+        chase(z, target);  // les animaux aussi : en combat des le depart, ils s'eparpillaient (issue #8)
     }
     z.nextTask = now() + 2500;
 }
@@ -1616,6 +1630,11 @@ int usableSpecies(int sp) {
     for (int i = 0; i < kDogs; ++i)
         if (g_species[i].ok) return i;
     return -1;
+}
+
+bool seen(Vector3 at) {  // peut-etre a l'ecran de ce PC
+    const float cam[3] = {g_cam.pos.x, g_cam.pos.y, g_cam.pos.z}, to[3] = {at.x, at.y, at.z};
+    return rules::inView(g_cam.ok, cam, g_cam.f, to);
 }
 
 void spawnZombie() {
@@ -1649,24 +1668,32 @@ void spawnZombie() {
     const char* name = sp >= 0 ? g_species[sp].name : m->name;
     const uint64_t key = sp >= 0 ? g_species[sp].key : m->key;
 
-    Vector3 pos = c;
+    // Terrain degage a la hauteur du joueur et hors de l'ecran ; en secours, un point visible, puis un sol en pente.
+    // Jamais sur un toit : les zombies y restaient plantes (issue #8).
+    constexpr int kTries = 24;
+    Vector3 pos = c, spare = c;
     bool placed = false;
-    for (int tries = 0; tries < 16 && !placed; ++tries) {
+    int spareRank = 0;
+    for (int tries = 0; tries < kTries && !placed; ++tries) {
         float a = frand(0.f, 6.2831853f);
-        const float d = sp >= 0 ? frand(22.f, 32.f) : frand(18.f, 30.f);
-        if (tries == 15 && g_zone >= 0) {  // dernier essai : vers le centre de la zone
+        const float d = sp >= 0 ? frand(22.f, 32.f) : frand(20.f, 30.f);
+        const bool lastTry = tries == kTries - 1;
+        if (lastTry && g_zone >= 0) {  // dernier essai : vers le centre de la zone
             const Vector3 zc = g_zones[size_t(g_zone)].pos;
             a = std::atan2(zc.y - c.y, zc.x - c.x);
         }
         pos.x = c.x + std::cos(a) * d;
         pos.y = c.y + std::sin(a) * d;
-        if (g_zone >= 0 && tries < 15 && zoneGap(pos) > g_zones[size_t(g_zone)].radius - 4.f) continue;  // dans la zone
-        float gz;
-        if (groundZ(pos.x, pos.y, c.z + 15.f, &gz) && std::fabs(gz - c.z) < 8.f) {
-            pos.z = gz + 0.2f;
-            placed = true;
-        }
+        if (g_zone >= 0 && !lastTry && zoneGap(pos) > g_zones[size_t(g_zone)].radius - 4.f) continue;  // dans la zone
+        float high = 0.f, low = 0.f, gz = 0.f;
+        const bool hasHigh = groundZ(pos.x, pos.y, c.z + 15.f, &high), hasLow = groundZ(pos.x, pos.y, c.z + 2.f, &low);
+        const bool open = rules::pickGround(hasHigh, high, hasLow, low, c.z, true, &gz);
+        if (!open && !rules::pickGround(hasHigh, high, hasLow, low, c.z, false, &gz)) continue;
+        pos.z = gz + 0.2f;
+        if (open && !seen(pos)) placed = true;
+        else if (const int rank = open ? 2 : 1; rank > spareRank) spare = pos, spareRank = rank;
     }
+    if (!placed && spareRank) pos = spare, placed = true;
     if (!placed) pos.z = c.z + 0.5f;
     const float heading = std::atan2(-(c.x - pos.x), c.y - pos.y);  // face au joueur (radians)
 
@@ -1705,7 +1732,8 @@ void spawnZombie() {
         return;
     }
     z.runner = sp >= 0 || frand(0.f, 1.f) < g_runnerChance;
-    z.born = z.lastNear = now();
+    z.born = z.lastNear = z.lastMove = now();
+    z.anchor = pos;
     z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
     setupZombie(z, p);
     z.lastPos = pos;
@@ -1906,6 +1934,7 @@ void trackHits() {
         }
         if (hp == z.lastHp) continue;
         const int drop = z.lastHp - hp;
+        z.lastHit = now();
         const bool log = logs < 60;
         float units = 0.f;
         const char* part;
@@ -2030,6 +2059,7 @@ void updateZombies() {
     if (!co && !exists(self)) return;
     const Vector3 selfPos = exists(self) ? coords(self) : Vector3{};
     const uint64_t t = now();
+    const bool lastOnes = g_toSpawn <= 0 && aliveCount() <= 3;  // fin de manche : ne pas faire chercher le joueur
     int idx = 0;
     for (Zombie& z : g_z) {
         ++idx;
@@ -2057,7 +2087,11 @@ void updateZombies() {
         }
         const float d = dist(zp, c);
         if (d < 25.f) z.lastNear = t;
-        if (d > 120.f || (t - z.born > 50000 && t - z.lastNear > 35000)) {  // trop loin ou coince : recree
+        if (seen(zp)) z.lastSeen = t;
+        if (dist(zp, z.anchor) > 1.5f) z.anchor = zp, z.lastMove = t;
+        rules::Watch w;
+        w.born = z.born, w.lastNear = z.lastNear, w.lastSeen = z.lastSeen, w.lastHit = z.lastHit, w.lastMove = z.lastMove;
+        if (rules::shouldRecycle(w, t, d, z.species >= 0 || lastOnes)) {  // trop loin ou coince, et pas sous nos yeux : recree
             removeBlip(z.blip);
             deleteEntity(z.ped);
             z.dead = true;
@@ -2065,7 +2099,7 @@ void updateZombies() {
             ++g_toSpawn;
             if (z.species >= 0) g_queue.push_back(z.species);
             if (co) coop::zombieGone(z);
-            logf("ennemi %d trop loin ou coince : recree", idx);
+            logf("ennemi %d trop loin ou coince (%.0f m) : recree", idx, d);
             continue;
         }
         // Voix des zombies, jouees depuis le zombie (distance, direction). Cri plus souvent quand il est tout pres.
@@ -2082,11 +2116,19 @@ void updateZombies() {
             }
         }
         // Morsure des animaux : on ne compte pas sur leur IA de combat pour faire mal.
-        if (z.species >= 0 && p == self && d < 2.2f && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
+        if (z.species >= 0 && p == self && d < biteRange(z.species) && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
             const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }
+        if (pounces(z.species)) {  // jamais en combat (voir pounces) : il court sur sa proie et mord
+            if (vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, p) || (t >= z.nextTask && d > 1.8f)) {
+                chase(z, p);
+                z.nextTask = t + 1000;
+            }
+            continue;
+        }
+        if (z.species >= 0 && z.engaged && d > 14.f) z.engaged = false, z.nextTask = 0;  // parti trop loin : on le rappelle
         if (!z.engaged && d < 7.f) {
             vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
             z.engaged = true;
@@ -2096,8 +2138,8 @@ void updateZombies() {
                 if (!vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, p)) vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
                 z.nextTask = t + 2500;
             } else {
-                vh::invoke<void>(id::TASK_GO_TO_ENTITY, z.ped, p, -1, 1.5f, 1.0f);
-                z.nextTask = t + 5000;
+                chase(z, p);
+                z.nextTask = t + (z.species >= 0 ? 2000 : 5000);
             }
         }
     }
@@ -3613,6 +3655,7 @@ void updatePause(uint64_t t) {
                 z.frozen = false;
                 z.engaged = false;  // repart a l'attaque tout de suite
                 z.nextTask = 0;
+                z.lastNear = z.lastMove = t;  // le temps de pause ne compte pas comme un blocage
             }
     }
     if (want != g_paused) logf(want ? "pause : zombies figes" : "pause terminee");
@@ -4270,6 +4313,7 @@ void hostHit(int slot, uint16_t zid, float units, bool head, bool dbl) {
         if (z.dead || !exists(z.ped)) return;
         z.hp -= units;
         ++z.hits;
+        z.lastHit = now();
         if (z.hp <= 0.001f) killEnemy(z, head ? "tete" : "corps", true, idx, slot, dbl);
         return;
     }
@@ -4320,7 +4364,7 @@ void updateCopies() {
         if (!z.copy || z.dead || !exists(z.ped) || z.frozen) continue;
         const Vector3 zp = coords(z.ped);
         const float d = dist(zp, c);
-        const bool attack = alive && z.target == mySlot() && d < 6.f;
+        const bool attack = alive && z.target == mySlot() && d < 6.f && !pounces(z.species);
         if (attack) {  // l'hote dit qu'il nous vise et il est la : la copie attaque elle-meme
             if (!z.engaged || t >= z.nextTask) {
                 vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
@@ -4336,7 +4380,7 @@ void updateCopies() {
             }
             drive(z.ped, z.net, z.netVel, z.netHead, z.netAt, 5.f);
         }
-        if (z.species >= 0 && alive && d < 2.2f && t >= z.nextBite) {
+        if (z.species >= 0 && alive && d < biteRange(z.species) && t >= z.nextBite) {
             const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
