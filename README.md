@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/ssyst3mfr/leonida-undead/releases/latest" title="Download the latest version"><img src="docs/images/button-download-en.png" alt="Download the latest version" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Click Star at the top right of the page"><img src="docs/images/button-star-en.png" alt="Leave a star on GitHub" width="49%"></a>
+</p>
+
+<p align="center">
   <b><a href="#english">English</a></b> &nbsp;·&nbsp; <b><a href="#français">Français</a></b> &nbsp;·&nbsp; <a href="#credits--crédits">Credits / Crédits</a>
 </p>
 
@@ -363,6 +367,10 @@ Sounds: `py tools\make_sounds.py <folder>` (and the two other `make_*_sounds.py`
 
 ## Français
 
+<p align="center">
+  <a href="https://github.com/ssyst3mfr/leonida-undead/releases/latest" title="Télécharger la dernière version"><img src="docs/images/button-download-fr.png" alt="Télécharger la dernière version" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Clique sur Star en haut à droite de la page"><img src="docs/images/button-star-fr.png" alt="Mets une étoile sur GitHub" width="49%"></a>
+</p>
+
 **Leonida Undead** transforme le mode histoire de GTA VI en jeu de survie : la nuit tombe, la police disparaît, les
 rues se vident, et des vagues de morts-vivants sans fin se referment sur toi dans une zone à tenir. Chaque zombie
 tué rapporte de l'argent. Dépense-le à la boutique, tente ta chance à la boîte mystère maudite, et tiens le plus
@@ -693,3 +701,7 @@ Full licences and notices: [THIRD-PARTY.md](THIRD-PARTY.md).
 GTA VI and its weapon and brand names are trademarks of Rockstar Games / Take-Two Interactive; this project is not
 affiliated with or endorsed by them. Use mods offline only, at your own risk. ·
 Mod fait par un fan, non commercial, pour le mode histoire (solo ou coop pair à pair). Aucun fichier du jeu n'est inclus.</sub>
+
+<p align="center">
+  <a href="https://github.com/ssyst3mfr/leonida-undead" title="Click Star at the top right of the page"><img src="docs/images/button-star-en.png" alt="Leave a star on GitHub" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Clique sur Star en haut à droite de la page"><img src="docs/images/button-star-fr.png" alt="Mets une étoile sur GitHub" width="49%"></a>
+</p>
