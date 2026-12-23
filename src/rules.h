@@ -50,4 +50,30 @@ inline bool shouldRecycle(const Watch& w, uint64_t t, float d, bool hurry) {
     return away > (hurry ? 12000u : 35000u) || still > 12000;
 }
 
+// Animal qui n'avance pas : moins de 0,8 m en 1,5 s alors que sa proie est hors de portee (`reach`).
+// level 0 : normal ; 1 : tache relancee, plus jamais le combat du jeu ; 2 : pousse par le mod. Puis 1, 2, 1...
+struct Stall {
+    float x = 0.f, y = 0.f;
+    uint64_t since = 0;
+    int level = 0;
+};
+inline bool stalled(Stall& s, uint64_t t, float x, float y, float d, float reach) {
+    const float dx = x - s.x, dy = y - s.y;
+    if (!s.since || d < reach || dx * dx + dy * dy > 0.64f) {
+        s.x = x, s.y = y, s.since = t;
+        return false;
+    }
+    if (t - s.since < 1500) return false;
+    s.since = t;
+    s.level = s.level == 1 ? 2 : 1;
+    return true;
+}
+
+// Vitesse verticale d'un animal pousse : il suit la pente entre le sol sous lui et le sol 1 m devant. Marche trop haute
+// ou sol inconnu : il retombe, le mur l'arrete.
+inline float climb(bool ok, float here, float ahead, float speed) {
+    const float slope = ahead - here;
+    return ok && std::fabs(slope) < 1.2f ? slope * speed - 0.5f : -1.5f;
+}
+
 }  // namespace rules

@@ -95,6 +95,7 @@ constexpr uint64_t GET_ENTITY_HEALTH = 0x158C3F087DC97878ull;
 constexpr uint64_t GET_ENTITY_MAX_HEALTH = 0x92E8F3C3EA28A89Full;
 constexpr uint64_t SET_ENTITY_MAX_HEALTH = 0x7A68274AE9918309ull;
 constexpr uint64_t SET_PED_MOVE_RATE_OVERRIDE = 0x5AF5C62EF7A407F0ull;
+constexpr uint64_t SET_PED_COMBAT_MOVEMENT = 0x65042FA8B2635EFFull;             // (entite, int)
 constexpr uint64_t IS_PED_RAGDOLL = 0xA7E3A4AAB81B1688ull;
 constexpr uint64_t SET_PED_CAN_RAGDOLL = 0xA95AB1D54ED7C88Full;
 constexpr uint64_t SET_PED_CAN_RAGDOLL_FROM_PLAYER_IMPACT = 0x16F545DA2066C11Aull;
@@ -1053,6 +1054,8 @@ struct Zombie {
     // Remplacement (rules.h) : derniere fois vu par la camera, touche par une balle, avance de plus de 1,5 m.
     uint64_t lastSeen = 0, lastHit = 0, lastMove = 0;
     Vector3 anchor;
+    rules::Stall stall;  // animal qui n'avance pas vers sa proie : tache relancee, puis pousse par le mod
+    Vector3 prey;        // position de sa proie
     // Coop : numero commun a tous les joueurs. Chez l'hote, l'original (IA, PV) ; chez un invite, une copie qui suit
     // la position envoyee par l'hote et n'attaque que quand l'hote dit qu'elle vise ce joueur.
     uint16_t zid = 0;
@@ -1081,35 +1084,40 @@ float headValue(int n) { return bodyUnits(n) / float(headShots(n)) + 0.01f; }
 struct Species {
     const char* name;
     uint64_t key;
-    float hpMul, speed, bite;  // PV x resistance d'un zombie, vitesse, morsure en part de la vie max du joueur
+    float hp, speed, bite;  // PV en balles dans le corps, vitesse, morsure en part de la vie max du joueur
     int reward;
     bool ok;
     int fails;
 };
+// Manches bonus : PV, vitesse et morsure fixes, ils ne montent pas avec les manches.
 Species g_species[] = {
-    {"rottweiler", 0x3CD15BC7AE86F886ull, 0.5f, 1.25f, 0.045f, 100, true, 0},
-    {"doberman", 0x72FA12A8666EFEF6ull, 0.5f, 1.3f, 0.045f, 100, true, 0},
-    {"pitbull", 0x93E7B25792C942F7ull, 0.5f, 1.25f, 0.05f, 100, true, 0},
-    {"berger allemand", 0x1CFE14F55D98CE23ull, 0.5f, 1.3f, 0.045f, 100, true, 0},
-    {"malinois", 0x9358E3A84ADD3C63ull, 0.5f, 1.3f, 0.045f, 100, true, 0},
-    {"coyote", 0xDF44DF5198CAF527ull, 0.45f, 1.3f, 0.04f, 100, true, 0},
-    {"sanglier", 0x63CD79FA8E9A2350ull, 1.3f, 1.1f, 0.06f, 150, true, 0},
-    {"panthere", 0x26417F50D0746FE7ull, 1.4f, 1.25f, 0.075f, 200, true, 0},
-    {"panthere noire", 0xC6E7E49266B1EE9Full, 1.4f, 1.25f, 0.075f, 200, true, 0},
-    {"ours", 0x77DC3510037DCE9Bull, 3.5f, 1.05f, 0.11f, 400, true, 0},
-    {"tigre", 0xE7F7F58DC54686D9ull, 3.5f, 1.25f, 0.13f, 500, true, 0},
+    {"rottweiler", 0x3CD15BC7AE86F886ull, 2.f, 1.25f, 0.045f, 100, true, 0},
+    {"doberman", 0x72FA12A8666EFEF6ull, 2.f, 1.3f, 0.045f, 100, true, 0},
+    {"pitbull", 0x93E7B25792C942F7ull, 2.f, 1.25f, 0.045f, 100, true, 0},
+    {"berger allemand", 0x1CFE14F55D98CE23ull, 2.f, 1.3f, 0.045f, 100, true, 0},
+    {"malinois", 0x9358E3A84ADD3C63ull, 2.f, 1.3f, 0.045f, 100, true, 0},
+    {"coyote", 0xDF44DF5198CAF527ull, 2.f, 1.3f, 0.04f, 100, true, 0},
+    {"sanglier", 0x63CD79FA8E9A2350ull, 4.f, 1.1f, 0.05f, 150, true, 0},
+    {"panthere", 0x26417F50D0746FE7ull, 4.f, 1.25f, 0.05f, 200, true, 0},
+    {"panthere noire", 0xC6E7E49266B1EE9Full, 4.f, 1.25f, 0.05f, 200, true, 0},
+    {"ours", 0x77DC3510037DCE9Bull, 7.f, 1.05f, 0.07f, 400, true, 0},
+    {"tigre", 0xE7F7F58DC54686D9ull, 7.f, 1.25f, 0.08f, 500, true, 0},
 };
 enum { kDogs = 5, kCoyote = 5, kBoar = 6, kPanther = 7, kPantherBlack = 8, kBear = 9, kTiger = 10 };
-// Fauves et ours : jamais la tache de combat du jeu. Elle les fait sauter sur le joueur (prise avec un bouton a
-// marteler) et le tue d'un coup, quelle que soit sa vie (issue #8). Ils courent sur lui et mordent (morsure du mod).
+constexpr size_t kBigAtOnce = 2;  // fauves et ours en meme temps, au plus
 bool pounces(int sp) { return sp >= kPanther; }
+// La tache de combat du jeu : zombies et chiens seulement. Les fauves et l'ours y sautent sur le joueur (prise avec un
+// bouton a marteler) et le tuent d'un coup, quelle que soit sa vie (issue #8) ; coyotes et sangliers peuvent y rester
+// plantes sur place. Eux courent sur leur proie et mordent (morsure du mod).
+bool gameCombat(int sp) { return sp < kDogs; }
 float biteRange(int sp) { return pounces(sp) ? 2.6f : 2.2f; }
 bool g_special = false;
 std::deque<int> g_queue;  // animaux encore a faire venir
 
 int tierOf(int n) { return std::max(1, n / 5); }
-float tierMul(int n) { return 1.f + 0.1f * float(tierOf(n) - 1); }
-float speedOf(const Zombie& z) { return std::min(1.5f, g_species[z.species].speed * (1.f + 0.03f * float(tierOf(g_round) - 1))); }
+int biteDamage(int sp, int maxHp) { return std::max(3, int(float(maxHp) * g_species[sp].bite)); }
+// Une balle dans la tete d'un animal vaut toujours celle de la manche 1.
+float headUnits(const Zombie& z) { return headValue(z.species >= 0 ? 1 : g_round); }
 
 const char* specialName(int tier) {
     switch (tier) {
@@ -1596,6 +1604,19 @@ void chase(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::TASK_GO_TO_ENTITY, z.ped, target, -1, animal ? 1.2f : 1.5f, animal ? 3.0f : 1.0f);
 }
 
+// Dernier recours, a chaque image : un animal que ses taches ne font pas avancer glisse vers sa proie en suivant le sol.
+void pushToPrey(const Zombie& z) {
+    const Vector3 c = coords(z.ped);
+    const float dx = z.prey.x - c.x, dy = z.prey.y - c.y, d = std::sqrt(dx * dx + dy * dy);
+    if (d < 1.6f) return;
+    const float ux = dx / d, uy = dy / d, speed = 5.f * g_species[z.species].speed;
+    float here = 0.f, ahead = 0.f;
+    const bool ok = groundZ(c.x, c.y, c.z + 1.f, &here) && groundZ(c.x + ux, c.y + uy, c.z + 1.5f, &ahead);
+    Vector3 v{ux * speed, uy * speed, rules::climb(ok, here, ahead, speed)};
+    vh::invoke<void>(id::SET_ENTITY_VELOCITY, z.ped, v);
+    vh::invoke<void>(id::SET_ENTITY_HEADING, z.ped, std::atan2(-dx, dy));
+}
+
 void setupZombie(Zombie& z, const Ped& target) {
     const Ped& p = z.ped;
     vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);  // la creation async les laisse invisibles
@@ -1603,11 +1624,11 @@ void setupZombie(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
     setHealth(p, kBuf);
     z.lastHp = health(p);
-    z.hp = bodyUnits(g_round) * (z.species >= 0 ? g_species[z.species].hpMul : 1.f);
+    z.hp = z.species >= 0 ? g_species[z.species].hp : bodyUnits(g_round);
     antiKnockdown(p);
     z.blip = addZombieBlip(p);
     logf("%s : %.1f PV (balles corps), tete %.2f, reserve du jeu %d", z.species >= 0 ? g_species[z.species].name : "zombie",
-         z.hp, headValue(g_round), z.lastHp);
+         z.hp, headUnits(z), z.lastHp);
     vh::invoke<void>(id::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, p, TRUE);
     vh::invoke<void>(id::SET_PED_KEEP_TASK, p, TRUE);
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 7, TRUE);   // AlwaysFight
@@ -1615,6 +1636,7 @@ void setupZombie(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 43, TRUE);  // DisableFleeFromCombat
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 8, FALSE);  // AlwaysFlee
     vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
+    if (z.species >= 0) vh::invoke<void>(id::SET_PED_COMBAT_MOVEMENT, p, 2);  // avance vers la cible
     if (z.runner && z.species < 0) {
         vh::invoke<void>(id::TASK_COMBAT_PED, p, target, 0u, 0, 0, 0);
         z.engaged = true;
@@ -1655,6 +1677,9 @@ void spawnZombie() {
             g_toSpawn = 0;
             return;
         }
+        if (pounces(g_queue.front()) &&
+            size_t(std::count_if(g_z.begin(), g_z.end(), [](const Zombie& z) { return !z.dead && pounces(z.species); })) >= kBigAtOnce)
+            return;  // le suivant attend qu'un gros tombe
         sp = usableSpecies(g_queue.front());
     }
     ZModel* m = nullptr;
@@ -1764,16 +1789,14 @@ std::deque<int> buildSpecial(int tier) {
     };
     switch (tier) {
     case 1: dogs(5); break;
-    case 2: dogs(6); small.insert(small.end(), 3, kCoyote); break;
-    case 3: dogs(6); small.insert(small.end(), 3, kBoar); big.push_back(kPanther); break;
-    case 4: dogs(6); small.insert(small.end(), 2, kCoyote); big.insert(big.end(), {kPanther, kPantherBlack, kPanther, kBear}); break;
-    default: {
-        dogs(std::min(6 + tier, 16));
-        for (int i = 0; i < std::min(tier - 2, 6); ++i) big.push_back(i % 2 ? kPantherBlack : kPanther);
-        for (int i = 0; i < std::min((tier - 3) / 2, 3); ++i) big.push_back(kBear);
-        for (int i = 0; i < std::min(tier - 4, 4); ++i) big.push_back(kTiger);
+    case 2: dogs(5); small.insert(small.end(), 3, kCoyote); break;
+    case 3: dogs(5); small.insert(small.end(), 3, kBoar); big.push_back(kPanther); break;
+    case 4: dogs(5); small.insert(small.end(), 2, kCoyote); big = {kPanther, kPantherBlack, kBear}; break;
+    default:
+        dogs(std::min(1 + tier, 10));
+        small.insert(small.end(), 2, kCoyote);
+        big = {kPanther, kPantherBlack, kBear, kTiger};
         break;
-    }
     }
     std::shuffle(small.begin(), small.end(), g_rng);
     std::deque<int> q(small.begin(), small.end());
@@ -1841,6 +1864,13 @@ void resetBonuses() {
     for (int i = 0; i < B_COUNT; ++i) g_bonusInv[i] = 0, g_bonusLeft[i] = 0;
     g_bonusFxAt = g_nukeUntil = 0;
 }
+void gainBonus(int b) {
+    ++g_bonusInv[b];
+    g_bonusFx = b;
+    g_bonusFxAt = now();
+    play(S_BONUS_GET);
+    logf("bonus obtenu : %s (%d en reserve)", kBonus[b].fr, g_bonusInv[b]);
+}
 void maybeDropBonus() {
     if (frand(0.f, 100.f) >= float(C.bonusChance)) return;
     float total = 0;
@@ -1851,11 +1881,7 @@ void maybeDropBonus() {
         r -= kBonus[pick].weight;
         if (r < 0) break;
     }
-    ++g_bonusInv[pick];
-    g_bonusFx = pick;
-    g_bonusFxAt = now();
-    play(S_BONUS_GET);
-    logf("bonus obtenu : %s (%d en reserve)", kBonus[pick].fr, g_bonusInv[pick]);
+    gainBonus(pick);
 }
 
 int rewardOf(const Zombie& z) {
@@ -1915,7 +1941,8 @@ void trackHits() {
     for (Zombie& z : g_z) {
         ++idx;
         if (z.dead || !exists(z.ped)) continue;
-        if (z.species >= 0 && !z.copy) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, speedOf(z));
+        if (z.species >= 0 && !z.copy) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, g_species[z.species].speed);
+        if (z.stall.level == 2 && !z.copy && !g_paused) pushToPrey(z);
         const int hp = health(z.ped);
         if (hp <= 0 || isDead(z.ped)) {
             if (z.copy) {  // copie tuee par le jeu chez un invite : l'hote decide, en attendant elle reste a terre
@@ -1947,7 +1974,7 @@ void trackHits() {
             part = "brulure";
         } else {
             const bool head = headHit(z.ped, log);
-            units = head ? headValue(g_round) : (drop >= 150 ? 2.f : 1.f);
+            units = head ? headUnits(z) : (drop >= 150 ? 2.f : 1.f);
             part = head ? "tete" : "corps";
         }
         if (bonusOn(B_INSTA) && units > 0.f) units = 1e6f;  // mort instantanee
@@ -2117,13 +2144,26 @@ void updateZombies() {
         }
         // Morsure des animaux : on ne compte pas sur leur IA de combat pour faire mal.
         if (z.species >= 0 && p == self && d < biteRange(z.species) && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
-            const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
+            const int dmg = biteDamage(z.species, maxHealth(p));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }
-        if (pounces(z.species)) {  // jamais en combat (voir pounces) : il court sur sa proie et mord
-            if (vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, p) || (t >= z.nextTask && d > 1.8f)) {
-                chase(z, p);
+        if (z.species >= 0) {
+            z.prey = c;
+            if (rules::stalled(z.stall, t, zp.x, zp.y, d, biteRange(z.species))) {
+                static int logs = 0;
+                if (++logs <= 80) logf("ennemi %d (%s) n'avance pas (%.0f m) : %s", idx, g_species[z.species].name, d,
+                     z.stall.level == 2 ? "pousse par le mod" : "tache relancee");
+                vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
+                z.engaged = false;
+                z.nextTask = 0;
+            }
+        }
+        if (!gameCombat(z.species) || z.stall.level) {  // jamais en combat : il court sur sa proie et mord
+            if (t >= z.nextTask) {
+                const bool fights = vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, p);  // le jeu l'y a remis tout seul
+                if (fights) vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
+                if (fights || d > 1.8f) chase(z, p);
                 z.nextTask = t + 1000;
             }
             continue;
@@ -3655,6 +3695,7 @@ void updatePause(uint64_t t) {
                 z.frozen = false;
                 z.engaged = false;  // repart a l'attaque tout de suite
                 z.nextTask = 0;
+                z.stall.since = 0;
                 z.lastNear = z.lastMove = t;  // le temps de pause ne compte pas comme un blocage
             }
     }
@@ -4165,6 +4206,7 @@ void roundCash(int bonus) {
     g_endBonus = bonus;
     play(S_ROUND_END);
     g_cash = bonus;
+    if (g_special) gainBonus(B_AMMO);  // manche speciale : toujours des munitions max, pour chaque joueur
 }
 
 void applyPhase(const std::vector<uint8_t>& msg) {
@@ -4364,7 +4406,7 @@ void updateCopies() {
         if (!z.copy || z.dead || !exists(z.ped) || z.frozen) continue;
         const Vector3 zp = coords(z.ped);
         const float d = dist(zp, c);
-        const bool attack = alive && z.target == mySlot() && d < 6.f && !pounces(z.species);
+        const bool attack = alive && z.target == mySlot() && d < 6.f && gameCombat(z.species);
         if (attack) {  // l'hote dit qu'il nous vise et il est la : la copie attaque elle-meme
             if (!z.engaged || t >= z.nextTask) {
                 vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
@@ -4381,7 +4423,7 @@ void updateCopies() {
             drive(z.ped, z.net, z.netVel, z.netHead, z.netAt, 5.f);
         }
         if (z.species >= 0 && alive && d < biteRange(z.species) && t >= z.nextBite) {
-            const int dmg = std::max(3, int(float(maxHealth(p)) * g_species[z.species].bite * tierMul(g_round)));
+            const int dmg = biteDamage(z.species, maxHealth(p));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }

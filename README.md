@@ -69,7 +69,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 | | |
 |---|---|
-| **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers). |
+| **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers) whose health never goes up; it always ends with a Full Ammo. |
 | **Zones** | Pick an arena (`zones.txt`). You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
 | **Shop** | Melee weapons, real in-game firearms (Klose K17, Duke 556, Hauners H-AT…), Molotovs, grenades, ammo, healing, max-health and speed upgrades. A weapon you own refills at half price. |
 | **Mystery box** | 1 500 $, once every 5 rounds. A pre-rendered 3D chest rattles, opens and cycles through weapons before revealing yours, with a rarity: *Ordinaire*, *Rare*, *Maudite* or *Démoniaque*. |
@@ -368,7 +368,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 | | |
 |---|---|
-| **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres). |
+| **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres) dont la vie ne monte jamais ; elle finit toujours par un Munitions max. |
 | **Zones** | Tu choisis une arène (`zones.txt`). Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
 | **Boutique** | Armes blanches, vraies armes du jeu (Klose K17, Duke 556, Hauners H-AT…), cocktails Molotov, grenades, munitions, soins, santé max et vitesse. Une arme déjà achetée se recharge à moitié prix. |
 | **Boîte mystère** | 1 500 $, une fois toutes les 5 manches. Un coffre en 3D précalculée tremble, s'ouvre et fait défiler les armes avant de révéler la tienne, avec une rareté : *Ordinaire*, *Rare*, *Maudite* ou *Démoniaque*. |

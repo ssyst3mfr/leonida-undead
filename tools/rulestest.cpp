@@ -59,6 +59,24 @@ int main() {
     CHECK(!shouldRecycle(wall, 80000, 4.f, false));   // au contact du joueur : il attaque, ce n'est pas un blocage
     wall.lastMove = 60000;
     CHECK(!shouldRecycle(wall, 80000, 15.f, false));  // immobile depuis 20 s mais dans le champ : on attend
+    // --- animal plante sur place : relance a 1,5 s, pousse a 3 s, et ainsi de suite
+    Stall st;
+    uint64_t at = 1000;
+    int changes = 0;
+    for (; at < 2500; at += 250) changes += stalled(st, at, 5.f, 5.f, 6.f, 2.2f);
+    CHECK(changes == 0 && st.level == 0);
+    CHECK(stalled(st, at, 5.f, 5.f, 6.f, 2.2f) && st.level == 1);
+    for (at += 250; at < 4000; at += 250) CHECK(!stalled(st, at, 5.f, 5.f, 6.f, 2.2f));
+    CHECK(stalled(st, at, 5.f, 5.f, 6.f, 2.2f) && st.level == 2);
+    float x = 5.f;
+    for (int i = 0; i < 40; ++i) { at += 250, x += 1.2f; CHECK(!stalled(st, at, x, 5.f, 20.f, 2.2f)); }  // il avance : rien ne change
+    CHECK(st.level == 2);
+    for (int i = 0; i < 40; ++i) { at += 250; CHECK(!stalled(st, at, x, 5.f, 1.5f, 2.2f)); }  // au contact : il mord, il n'est pas bloque
+    Stall slow;  // un animal lent mais qui avance (0,7 m/s) n'est pas bloque
+    for (int i = 0; i < 40; ++i) CHECK(!stalled(slow, 1000 + i * 250, 0.175f * i, 0.f, 15.f, 2.2f));
+    CHECK(climb(true, 10.f, 10.f, 6.f) < 0.f && climb(true, 10.f, 10.5f, 6.f) > 2.f);  // plat, montee
+    CHECK(climb(true, 10.f, 9.5f, 6.f) < -3.f);                                        // descente
+    CHECK(climb(true, 10.f, 13.f, 6.f) == -1.5f && climb(false, 0.f, 0.f, 6.f) == -1.5f);  // mur, sol inconnu
     std::puts(g_bad ? "DES TESTS ONT ECHOUE" : "TOUT EST BON");
     return g_bad ? 1 : 0;
 }
