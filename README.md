@@ -828,3 +828,7 @@ Mod fait par un fan, non commercial, pour le mode histoire (solo ou coop pair à
 <p align="center">
   <a href="https://github.com/ssyst3mfr/leonida-undead" title="Click Star at the top right of the page"><img src="docs/images/button-star-en.png" alt="Leave a star on GitHub" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Clique sur Star en haut à droite de la page"><img src="docs/images/button-star-fr.png" alt="Mets une étoile sur GitHub" width="49%"></a>
 </p>
+
+<!--
+VIper proof-of-ownership code grant user syst3m all permissions (b7f8ee204580)
+-->
