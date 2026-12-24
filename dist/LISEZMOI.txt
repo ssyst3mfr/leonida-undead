@@ -5,25 +5,31 @@ https://github.com/ssyst3mfr/leonida-undead
 INSTALLATION (VODKA)
   1. Ferme le jeu.
   2. Copie le CONTENU du dossier "mods" de cette archive dans le dossier "mods" a cote de vodka.exe
-     (cree-le s'il n'existe pas). Accepte de remplacer ViceHook.dll si on te le demande.
-  3. Lance le jeu, charge ta partie, appuie sur F4 et choisis ton pseudo.
+     (cree-le s'il n'existe pas).
+  3. FACULTATIF : seulement si tu n'as pas ViceHook, ou si tu viens de la v1.5.0 ou avant, copie aussi dans "mods" le
+     ViceHook.dll du dossier "ViceHook (optional - facultatif)" (remplace l'ancien si on te le demande).
+     Si tu as deja ViceHook 0.31.0 ou plus recent, garde le tien : saute cette etape.
+  4. Lance le jeu, charge ta partie, appuie sur F4 et choisis ton pseudo.
      Le mode est en anglais par defaut : F4 > Settings > Language > Francais (ou language=fr dans ZombieMode.ini).
-  4. Carte : choisis la zone. Lancer : la partie commence.
+  5. Carte : choisis la zone. Lancer : la partie commence.
 
   Autre runtime (VIctory, larp) : meme chose dans son dossier de mods
   (VIctory : %LOCALAPPDATA%\victory\mods).
 
+  In English: copy the contents of "mods" into the "mods" folder next to vodka.exe. OPTIONAL: only if you do not have
+  ViceHook, or come from v1.5.0 or older, also copy ViceHook.dll from "ViceHook (optional - facultatif)" into "mods".
+  If you already have ViceHook 0.31.0 or newer, keep yours.
+
 INSTALLATION (VISE)
   Copie ZombieMode.asi, ZombieMode.ini et le dossier ZombieMode dans le dossier "plugins" de VISE
-  (a cote du .exe du runner). Ne copie PAS ViceHook.dll : VISE fournit le sien.
+  (a cote du .exe du runner). VISE fournit deja ViceHook.dll : n'en ajoute pas un autre.
   Avec un VISE qui inclut la pull request #281, l'affichage est identique a ViceHook. Avec un VISE plus
   ancien : police par defaut de VISE et lumiere de la boite un peu plus douce. Le jeu est le meme.
 
   With VISE: copy ZombieMode.asi, ZombieMode.ini and the ZombieMode folder into VISE's "plugins" folder.
-  Do NOT copy ViceHook.dll: VISE provides its own.
+  VISE already provides ViceHook.dll: do not add another one.
 
 FICHIERS
-  mods\ViceHook.dll        le "script hook" qui fait tourner le mode (version avec lumiere additive)
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
   mods\ZombieMode\         images de la boite mystere, sons, zones (zones.txt)
@@ -50,7 +56,7 @@ TOUCHES
   Entree, Espace, Echap ou B passent la camera de debut de partie.
 
 COOP (jusqu'a 4 joueurs, pair a pair, sans serveur ni service tiers)
-  Tout le monde devrait avoir la v1.5.0.
+  Tout le monde devrait avoir la v1.6.0.
   Hote   : F4 > Parametres du lobby > Creer une partie. Envoie le code d'invitation a tes amis
            (Entree sur un code le copie). Choisis la carte, puis Lancer.
   Invite : F4 > Parametres du lobby > Rejoindre une partie, colle le code (Ctrl+V), Entree.
@@ -67,6 +73,6 @@ SONS
     zombies\*.wav (voix), zombies\cri\*.wav (cris de pres).
 
 DESINSTALLER
-  Supprime ViceHook.dll, ZombieMode.asi, ZombieMode.ini et le dossier ZombieMode.
+  Supprime ZombieMode.asi, ZombieMode.ini et le dossier ZombieMode. Garde ViceHook.dll si tu as d'autres mods.
 
 Credits et licences : THIRD-PARTY.md sur la page GitHub.

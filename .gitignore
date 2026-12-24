@@ -15,6 +15,8 @@ assets-user/
 # images de la boite : generees par tools/box-render/render.js, fournies dans la release
 assets/boite/
 release/
+# zip officiel de ViceHook (16 Mo), telecharge a la main pour make_release.py
+third_party/vicehook-official/
 node_modules/
 __pycache__/
 # modeles 3D tires de la copie du jeu de l'utilisateur (render.js --models) : jamais commites ni publies

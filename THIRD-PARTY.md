@@ -2,19 +2,26 @@
 
 Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following, each under its own licence.
 
-In the release zip, the licence texts of everything shipped in binary form are in the `licenses/` folder: ViceHook
-(`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), MinHook (`MinHook-LICENSE.txt`), Kerosene (`Kerosene-LICENSE.txt`) and
-the GTA VI NativeDB (`NativeDB-LICENSE.txt`).
+The release zip also has the official, unchanged `ViceHook.dll` 0.31.0 in `ViceHook (optional - facultatif)`, with its own
+`LICENSE` and `NOTICE.md` next to it (MIT; `NOTICE.md` has MinHook's BSD licence in full).
+
+In the release zip, the licence texts of everything compiled into the mod are in the `licenses/` folder: ViceHook's SDK
+(`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), Kerosene (`Kerosene-LICENSE.txt`) and the GTA VI NativeDB
+(`NativeDB-LICENSE.txt`).
 
 | What | Author / source | Licence | Used for |
 |---|---|---|---|
-| **ViceHook** | Ethan Aldrich ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook)), `larp-support` branch by [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook) | MIT — `third_party/vicehook/LICENSE`, notices in `third_party/vicehook/NOTICE.md` | Script hook and `.asi` loader, native calls, overlay, input. Shipped as `ViceHook.dll`, extended here (see below). |
+| **ViceHook** | Ethan Aldrich ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook)), `larp-support` branch by [ACDevkit/vicehook](https://github.com/ACDevkit/vicehook) | MIT — `third_party/vicehook/LICENSE`, notices in `third_party/vicehook/NOTICE.md` | Script hook and `.asi` loader, native calls, overlay, input. Since the version after 1.5.0 the zip has the official 0.31.0, unchanged and optional. Its SDK headers are compiled into the mod. |
 | **Kerosene** | [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) | MIT — `third_party/LICENSE-Kerosene` | Ped creation sequence, weapon give / removal method, weapon table (`src/weapons_table.inc`). |
 | **MinHook** | Tsuda Kageyu, [TsudaKageyu/minhook](https://github.com/TsudaKageyu/minhook) | BSD 2-Clause — `third_party/minhook/LICENSE.txt` | Function hooks inside ViceHook. |
 | **GTA VI NativeDB** | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) | CC BY 4.0 | Native names and ids (through ViceHook's `natives.h`). |
 | **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | see its repository | Mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock, which the mode uses so zombie kills do not change it. No code copied. |
 
-## Changes to ViceHook in this repository
+## The ViceHook copy shipped up to v1.5.0
+
+Up to v1.5.0 the zip had its own `ViceHook.dll`, built from `third_party/vicehook`. The mod now runs on the official
+ViceHook and draws its letter-spaced text itself; it still works if that old copy is in the `mods` folder. The sources
+stay here because `tools/menutest.cpp` draws with them. What they changed:
 
 `third_party/vicehook/src/core.cpp` calls the optional `ViceHookOnLoad` export after loading a plugin, outside the Windows loader lock.
 
@@ -27,7 +34,7 @@ the GTA VI NativeDB (`NativeDB-LICENSE.txt`).
 - `drawTextEx(text, x, y, size, rgba, align, font, tracking)`: text with letter spacing (DirectWrite text layout);
 - `measureText(text, size, font, tracking)`: width of a text, to place the interface.
 
-## Runtime (not included)
+## Runtime (not included, except ViceHook)
 
 - [VODKA](https://github.com/skuza-oss/vodka) by skuza (fork of larp), or another runtime that loads ViceHook ([VIctory](https://github.com/trustno1-coder/VIctory-NVIDIA), LarpCity's larp).
 - Microsoft Windows APIs: Direct2D, DirectWrite, Windows Imaging Component, XAudio2, X3DAudio, Media Foundation.

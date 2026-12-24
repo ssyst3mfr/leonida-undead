@@ -1,5 +1,6 @@
 # Fait l'archive de la release a partir d'un dossier mods installe et teste (le jeu de l'auteur).
-# Usage : py tools\make_release.py <dossier mods> <version>      ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
+# Usage : py tools\make_release.py <dossier mods> <version> [dossier de sortie, release\ sinon]
+#   ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
 import hashlib, os, re, shutil, sys, zipfile
@@ -10,6 +11,27 @@ OUR_SOUNDS = {
     'achat', 'refus', 'touche', 'tue', 'tete', 'manche_debut', 'manche_fin', 'manche_speciale', 'fin_partie',
     'menu_deplace', 'menu_valide', 'boite_ouverture', 'boite_tick', 'boite_arme', 'boite_fermeture', 'bonus_obtenu',
 }
+
+# ViceHook officiel, fourni tel quel dans un dossier a part du zip : copier mods\ n'ecrase jamais celui du joueur (issue #5).
+# Zip a telecharger a la main : https://github.com/0x000NULL/vicehook/releases/tag/v0.31.0 (empreintes de cette page).
+VICEHOOK_ZIP = os.path.join(ROOT, 'third_party', 'vicehook-official', 'ViceHook-0.31.0-windows-x64.zip')
+VICEHOOK_ZIP_SHA = 'f28c4b142b94ff1127463a40ebeed7840bb9ad4f5985aed4bb51d05098b0f367'
+VICEHOOK_DLL_SHA = '81faa8379dff5af0fbd7de00aa120a9d9850e8a6c6912f29d3ba2862ac433adc'
+VICEHOOK_DIR = 'ViceHook (optional - facultatif)'
+
+
+def official_vicehook(path=VICEHOOK_ZIP):
+    """{nom: contenu} de ViceHook.dll et de ses licences ; refuse un zip absent ou different de l'officiel."""
+    if not os.path.isfile(path):
+        sys.exit('ViceHook officiel absent : ' + path)
+    with open(path, 'rb') as f:
+        if hashlib.sha256(f.read()).hexdigest() != VICEHOOK_ZIP_SHA:
+            sys.exit("ce zip n'est pas le ViceHook officiel attendu : " + path)
+    with zipfile.ZipFile(path) as z:
+        files = {os.path.basename(n): z.read(n) for n in ('bin/ViceHook.dll', 'LICENSE', 'NOTICE.md')}
+    if hashlib.sha256(files['ViceHook.dll']).hexdigest() != VICEHOOK_DLL_SHA:
+        sys.exit("ViceHook.dll different de l'officiel dans " + path)
+    return files
 
 
 def user_model_images(folder):
@@ -76,15 +98,19 @@ def stage_box(boite, staged_box):
 def main():
     mods, ver = sys.argv[1], sys.argv[2]
     name = 'LeonidaUndead-v' + ver
-    out = os.path.join(ROOT, 'release')
+    out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, 'release')
     stage = os.path.join(out, name)
     shutil.rmtree(stage, ignore_errors=True)
     dst = os.path.join(stage, 'mods')
     os.makedirs(os.path.join(dst, 'ZombieMode', 'sons'))
-    for f in ('ViceHook.dll', 'ZombieMode.asi'):
-        shutil.copy2(os.path.join(mods, f), dst)
+    shutil.copy2(os.path.join(mods, 'ZombieMode.asi'), dst)
     shutil.copy2(os.path.join(ROOT, 'dist', 'ZombieMode.ini'), dst)
     shutil.copy2(os.path.join(ROOT, 'dist', 'zones.txt'), os.path.join(dst, 'ZombieMode'))
+    os.makedirs(os.path.join(stage, VICEHOOK_DIR))
+    for f, data in official_vicehook().items():
+        with open(os.path.join(stage, VICEHOOK_DIR, f), 'wb') as h:
+            h.write(data)
+    shutil.copy2(os.path.join(ROOT, 'dist', 'ViceHook-LISEZMOI.txt'), os.path.join(stage, VICEHOOK_DIR, 'README-LISEZMOI.txt'))
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
     stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))
@@ -106,12 +132,12 @@ def main():
         shutil.copy2(os.path.join(ROOT, 'dist', f), stage)
     for f in ('LICENSE', 'THIRD-PARTY.md'):
         shutil.copy2(os.path.join(ROOT, f), stage)
-    # licences de ce qui est livre en binaire (ViceHook.dll contient MinHook et la table NativeDB ; armes de Kerosene) :
+    # licences de ce qui est compile dans ZombieMode.asi (en-tetes de ViceHook et table NativeDB ; armes de Kerosene) :
     # MIT et BSD demandent que leur texte accompagne chaque copie, zip compris (issue #5)
     lic = os.path.join(stage, 'licenses')
     os.makedirs(lic)
     for src, dst_name in (('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
-                     ('third_party/minhook/LICENSE.txt', 'MinHook-LICENSE.txt'), ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'),
+                     ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
     zp = os.path.join(out, name + '.zip')

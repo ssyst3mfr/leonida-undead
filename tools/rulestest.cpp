@@ -59,6 +59,55 @@ int main() {
     CHECK(!shouldRecycle(wall, 80000, 4.f, false));   // au contact du joueur : il attaque, ce n'est pas un blocage
     wall.lastMove = 60000;
     CHECK(!shouldRecycle(wall, 80000, 15.f, false));  // immobile depuis 20 s mais dans le champ : on attend
+    // --- sans chemin jusqu'au joueur (enclos du zoo, issue Undead 8)
+    Watch cut;
+    cut.born = 1000, cut.lastNear = cut.lastSeen = cut.lastMove = 20000, cut.cutSince = 20000;
+    CHECK(!shouldRecycle(cut, 21000, 18.f, false));   // encore sous nos yeux
+    CHECK(shouldRecycle(cut, 23000, 18.f, false));    // plus regarde depuis 3 s : tout de suite, sans attendre 50 s
+    cut.lastSeen = 33000;
+    CHECK(shouldRecycle(cut, 33000, 18.f, false));    // plante devant nous depuis 13 s
+    cut.lastHit = 30000;
+    CHECK(!shouldRecycle(cut, 33000, 18.f, false));   // on lui tire dessus : non
+    cut.lastHit = 0;
+    CHECK(!shouldRecycle(cut, 33000, 3.f, false));    // au contact : non
+    cut.cutSince = 0;
+    CHECK(!shouldRecycle(cut, 36000, 18.f, false));   // un chemin existe : regles normales
+    // --- resultat d'un calcul de chemin
+    CHECK(walkResult(true, 0.5f, 1.f, 24.f, 20.f) == Walk::Yes);
+    CHECK(walkResult(false, 0.f, 0.f, 0.f, 20.f) == Walk::No);
+    CHECK(walkResult(true, 9.f, 0.f, 12.f, 20.f) == Walk::No);     // chemin partiel : s'arrete a la cloture
+    CHECK(walkResult(true, 1.f, 7.f, 20.f, 20.f) == Walk::No);     // s'arrete un etage plus bas
+    CHECK(walkResult(true, 1.f, 0.f, 80.f, 20.f) == Walk::Yes);    // contourne un batiment
+    CHECK(walkResult(true, 1.f, 0.f, 200.f, 20.f) == Walk::No);    // fait le tour du zoo
+    // --- points verifies
+    Spots sp;
+    const auto any = [](const Spot&) { return true; };
+    CHECK(sp.known(20, 0, 0, 0, 0, 1000) == Walk::Unknown && !sp.pick(0, 0, 1000, 14, 22, 0, any));
+    sp.add({20, 0, 0, 0, 0, 1000, false});
+    CHECK(sp.known(21, 0, 0, 0, 0, 1000) == Walk::Unknown);         // aucun point ne mene au joueur : il est peut-etre perche
+    sp.add({0, 18, 0, 0, 0, 1000, true});
+    CHECK(sp.known(21, 0, 0, 0, 0, 1000) == Walk::No);              // maintenant ce refus compte
+    CHECK(sp.known(21, 0, 5, 0, 0, 1000) == Walk::Unknown);         // autre etage
+    CHECK(sp.known(26, 0, 0, 0, 0, 1000) == Walk::Unknown);         // trop loin du point refuse
+    CHECK(sp.known(1, 18, 0, 0, 0, 1000) == Walk::Yes);
+    sp.add({3, 18, 0, 0, 0, 1000, false});                         // l'autre cote de la cloture, 3 m plus loin
+    CHECK(sp.known(1, 18, 0, 0, 0, 1000) == Walk::Yes && sp.known(2.5f, 18, 0, 0, 0, 1000) == Walk::No);  // le plus proche gagne
+    Spot* got = sp.pick(0, 0, 2000, 14, 22, 7, any);
+    CHECK(got && got->ok && got->y == 18.f);                       // jamais un point refuse
+    got->used = 2000;
+    CHECK(!sp.pick(0, 0, 3000, 14, 22, 7, any));                   // pas deux de suite au meme endroit
+    CHECK(sp.pick(0, 0, 5000, 14, 22, 7, any) == got);
+    CHECK(!sp.pick(0, 0, 5000, 20, 30, 7, any));                   // trop pres pour cette carte
+    CHECK(!sp.pick(0, 0, 5000, 14, 22, 7, [](const Spot&) { return false; }));  // a l'ecran
+    CHECK(!sp.pick(40, 18, 5000, 14, 60, 7, any));                 // le joueur est parti ailleurs
+    CHECK(!sp.pick(0, 0, 200000, 14, 22, 7, any));                 // trop vieux
+    for (int i = 0; i < 200; ++i) sp.add({float(i), 0, 0, 0, 0, 1000, true});
+    CHECK(sp.v.size() == Spots::kMax && sp.v.back().x == 199.f);
+    // --- un ennemi qui ne se rapproche plus
+    Closing cl;
+    CHECK(notCloser(cl, 1000, 30.f) == 0 && notCloser(cl, 2000, 29.f) == 1000);
+    CHECK(notCloser(cl, 3000, 27.f) == 0);                         // il avance
+    CHECK(notCloser(cl, 9000, 26.f) == 6000 && notCloser(cl, 9500, 38.f) == 0);  // le joueur s'enfuit : on repart de la
     // --- animal plante sur place : relance a 1,5 s, pousse a 3 s, et ainsi de suite
     Stall st;
     uint64_t at = 1000;

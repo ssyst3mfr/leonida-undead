@@ -3,7 +3,7 @@
 import os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_release import USER_MODEL_TAG, box_models, check_boite, user_model_images, stage_box
+from make_release import USER_MODEL_TAG, box_models, check_boite, official_vicehook, user_model_images, stage_box
 from unittest.mock import patch
 import shutil
 
@@ -66,4 +66,16 @@ with tempfile.TemporaryDirectory() as d:
             assert 'arme_pm.png' in str(exc)
         else:
             raise AssertionError('Tagged image accepted during staging')
+# ViceHook : seulement l'officiel, avec ses licences ; un zip absent ou modifie est refuse
+files = official_vicehook()
+assert sorted(files) == ['LICENSE', 'NOTICE.md', 'ViceHook.dll'] and b'MinHook' in files['NOTICE.md'], sorted(files)
+with tempfile.TemporaryDirectory() as d:
+    put(d, 'faux.zip', b'PK')
+    for f in ('faux.zip', 'absent.zip'):
+        try:
+            official_vicehook(os.path.join(d, f))
+        except SystemExit as exc:
+            assert f in str(exc)
+        else:
+            raise AssertionError('ViceHook accepte : ' + f)
 print('OK')

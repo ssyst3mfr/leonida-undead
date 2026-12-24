@@ -1,0 +1,24 @@
+; Fonctions de ViceHook que ZombieMode.asi importe : toutes existent dans le ViceHook officiel (0.31.0 et plus) et dans
+; le pont de VISE. build.bat en fait la bibliotheque de liens ; aucun ViceHook.dll n'est compile ici.
+; Les fonctions plus recentes (polices, lumieres...) sont cherchees au lancement avec GetProcAddress.
+LIBRARY ViceHook.dll
+EXPORTS
+    blockGameInput
+    createTexture
+    drawImage
+    drawPoly
+    drawRect
+    drawText
+    getGameBase
+    getGameVersion
+    getHookVersion
+    keyboardHandlerRegister
+    keyboardHandlerUnregister
+    nativeCall
+    nativeInit
+    nativePush64
+    scriptRegister
+    scriptUnregister
+    scriptWait
+    showNotification
+    spawnPed

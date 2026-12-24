@@ -1,10 +1,47 @@
 // Dessine le menu F4 hors du jeu dans des PNG (code de dessin de ViceHook, natives remplacees par des bouchons) :
 //   menutest.exe <dossier de sortie>
+// Par defaut avec l'ancien ViceHook du mod (third_party). Avec /DVH_OFFICIAL et /I<sources du ViceHook officiel>, le meme
+// menu passe par le code de dessin officiel et par les polices que le mod cree lui-meme : ce que voient les joueurs.
 #define VICEHOOK_BUILDING
 #include <windows.h>
 #include <d2d1.h>
 #include <dwrite.h>
 #include <wincodec.h>
+#ifdef VH_OFFICIAL
+#include <dwmapi.h>
+#include <dwrite_1.h>
+#include <intrin.h>
+#include <shlobj.h>
+#include <windowsx.h>
+#include <atomic>
+#include <array>
+#include <bitset>
+#include <cctype>
+#include <chrono>
+#include <climits>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <cwctype>
+#include <deque>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <limits>
+#include <list>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <random>
+#include <set>
+#include <shared_mutex>
+#include <sstream>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -14,11 +51,19 @@
 #include <thread>
 #include <string>
 #include <vector>
+#ifdef VH_OFFICIAL
+#include "src/core.h"
+#include "sdk/inc/main.h"
+namespace ov {
+#include "src/overlay.cpp"
+}
+#else
 #include "../third_party/vicehook/src/core.h"
 #include "../third_party/vicehook/sdk/inc/main.h"
 namespace ov {
 #include "../third_party/vicehook/src/overlay.cpp"
 }
+#endif
 #include "../src/zombie.cpp"
 
 void vhLog(const char*, ...) {}
@@ -71,7 +116,11 @@ bool shot(const std::wstring& path, int hud = 0) {
     for (int k = 0; k < 4; ++k) {  // 1re passe : chargement des images ; on garde la meilleure des suivantes
         QueryPerformanceCounter(&t0);
         rt->BeginDraw();
+#ifdef VH_OFFICIAL
+        ov::paint(rt, dw, wic, ov::g_building, w, h);
+#else
         ov::paint(rt, dw, wic, ov::g_building, w, h, nullptr);
+#endif
         hr = rt->EndDraw();
         QueryPerformanceCounter(&t1);
         if (k) best = std::min(best, double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(f.QuadPart));
@@ -172,8 +221,19 @@ int wmain(int argc, wchar_t** argv) {
     g_nick = "Ghost";
     ui::g_still = true;
     ui::load();
+#ifdef VH_OFFICIAL
+    ov::g_owner = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 1600, 900, nullptr, nullptr, nullptr, nullptr);
+    ui::g_createFont = createFont;
+    ui::g_widthFont = getTextWidthFont;
+    ui::g_aspect = [] { return 9.f / 16.f; };
+    vhopt::textFont = drawTextFont;
+    ui::makeFonts();
+    for (int f = ui::F_LCOND; f <= ui::F_RCOND; ++f)
+        if (ui::g_font[f] < 64) printf("RATE police %d absente\n", f);
+#else
     ui::g_textEx = drawTextEx;
     ui::g_measure = measureText;
+#endif
 
     shot(out + L"\\1-solo.png");
     g_sel = 2;

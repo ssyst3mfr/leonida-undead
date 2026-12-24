@@ -32,6 +32,7 @@
 #include <functional>
 #include <random>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "main.h"
@@ -175,6 +176,20 @@ constexpr uint64_t SET_ENTITY_COORDS_NO_OFFSET = 0x53E25C7ADC65CCAEull;    // (e
 constexpr uint64_t SET_ENTITY_VELOCITY = 0x91692E90E3664484ull;            // (entite, v3)
 constexpr uint64_t SET_ENTITY_COLLISION = 0xF6BAC47309907DF6ull;           // (entite, bool, bool, bool)
 constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED = 0x46F179E0F2F92ADDull;      // (entite, bool)
+// Alliances (groupe = joaat de son nom) et chemins a pied : arguments lus dans le jeu et dans ses scripts
+constexpr uint64_t ADD_RELATIONSHIP_GROUP = 0xD6A6DBC9C781CF9Aull;            // (u32 groupe, u32* sortie) -> bool
+constexpr uint64_t REMOVE_RELATIONSHIP_GROUP = 0x54C6C25D4945DBBBull;         // (u32 groupe)
+constexpr uint64_t SET_RELATIONSHIP_BETWEEN_GROUPS = 0xC8A5C85240DA1476ull;   // (1 respect .. 5 haine, u32, u32)
+constexpr uint64_t SET_PED_RELATIONSHIP_GROUP_HASH = 0x7D62226D37F58B53ull;   // (ped, u32)
+constexpr uint64_t GET_PED_RELATIONSHIP_GROUP_HASH = 0x9D26A0FB82422FB7ull;   // (ped) -> u32
+constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP = 0x79B61FEAF10E504Eull;  // (entite, bool, u32)
+constexpr uint64_t NAVMESH_REQUEST_PATH = 0x5DBFBFC6CB70DEE3ull;              // (ped ou rien, v3, v3, options) -> demande, -1 refusee
+constexpr uint64_t NAVMESH_PATH_STATUS = 0x11DD6E37C5F07D09ull;               // (demande) -> 0 inconnue, 1 finie, 2 en calcul
+constexpr uint64_t NAVMESH_PATH_FOUND = 0xBEF1499677FF8891ull;                // (demande) -> bool
+constexpr uint64_t NAVMESH_PATH_POINTS = 0xF8FC2DD02B8F8DA1ull;               // (demande) -> nombre de points
+constexpr uint64_t NAVMESH_PATH_POINT = 0x51A93756BCF07CE6ull;                // (demande, numero) -> v3
+constexpr uint64_t NAVMESH_PATH_CLEAR = 0x00888BD299E44E1Eull;                // (demande) : 8 places pour tout le jeu, toujours rendre
+constexpr uint64_t DISABLE_LODLIGHTS = 0x953D811632D7B1D0ull;                 // (bool) lumieres lointaines
 }  // namespace id
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -196,6 +211,13 @@ DrawTextFontFn textFont = nullptr;
 DrawImageAddFn imageAdd = nullptr;
 PreloadFn preload = nullptr;
 ReleaseFn release = nullptr;
+// Variables de lumiere du jeu (ViceHook 0.18.0 ou plus recent, VISE) : pour le mode Blackout
+using VarGetFn = BOOL (*)(uint32_t, float*);
+using VarSetFn = BOOL (*)(uint32_t, float);
+using VarClearFn = void (*)(uint32_t);
+VarGetFn varGet = nullptr;
+VarSetFn varSet = nullptr;
+VarClearFn varClear = nullptr;
 void bind() {
     HMODULE vh = GetModuleHandleW(L"ViceHook.dll");
     if (!vh) return;
@@ -203,6 +225,9 @@ void bind() {
     imageAdd = reinterpret_cast<DrawImageAddFn>(GetProcAddress(vh, "drawImageAdd"));
     preload = reinterpret_cast<PreloadFn>(GetProcAddress(vh, "preloadTextures"));
     release = reinterpret_cast<ReleaseFn>(GetProcAddress(vh, "releaseTexture"));
+    varGet = reinterpret_cast<VarGetFn>(GetProcAddress(vh, "timecycleVarGet"));
+    varSet = reinterpret_cast<VarSetFn>(GetProcAddress(vh, "timecycleVarSet"));
+    varClear = reinterpret_cast<VarClearFn>(GetProcAddress(vh, "timecycleVarClear"));
 }
 }  // namespace vhopt
 
@@ -265,11 +290,12 @@ struct Config {
     int nightHour = 0;  // heure imposee pendant le mode, -1 = ne pas toucher
     int bonusChance = 4;  // % de chances qu'un zombie tue laisse un bonus
     bool damageNumbers = true;  // degats affiches a cote de l'ennemi touche
+    bool blackout = false;      // toutes les lumieres de la carte eteintes (menu F4, choix de l'hote en coop)
     int realModels = 1;  // 1 : rendre les vraies armes de la boite depuis le jeu du joueur (outils\vrais-modeles)
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.5.0";
+constexpr const char* kVersion = "1.6.0";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -317,6 +343,8 @@ const char* const kDefaultIni =
     "real_models=1\n"
     "; 1 = the damage you deal is shown next to the zombie you hit (also in F4 > Settings), 0 = hidden\n"
     "damage_numbers=1\n"
+    "; 1 = Blackout: every light of the map is out, only the moon is left (also in the F4 menu), 0 = off\n"
+    "blackout=0\n"
     "[sound]\n"
     "; 0 = muted, 100 = full volume\n"
     "volume=80\n"
@@ -343,6 +371,10 @@ void saveLanguage() {
 void toggleDamageNumbers() {
     C.damageNumbers = !C.damageNumbers;
     WritePrivateProfileStringW(L"game", L"damage_numbers", C.damageNumbers ? L"1" : L"0", (g_dir + L"\\ZombieMode.ini").c_str());
+}
+
+void saveBlackout() {
+    WritePrivateProfileStringW(L"game", L"blackout", C.blackout ? L"1" : L"0", (g_dir + L"\\ZombieMode.ini").c_str());
 }
 
 std::wstring utf8ToWide(const std::string& s) {
@@ -380,6 +412,7 @@ void loadConfig() {
     C.nightHour = std::clamp(iniInt(ini, L"game", L"hour", L"jeu", L"heure", 0), -1, 23);
     C.bonusChance = std::clamp(iniInt(ini, L"game", L"bonus_chance", L"jeu", L"bonus_chance", 4), 0, 100);
     C.damageNumbers = iniInt(ini, L"game", L"damage_numbers", L"jeu", L"degats", 1) != 0;
+    C.blackout = GetPrivateProfileIntW(L"game", L"blackout", 0, ini.c_str()) != 0;
     C.realModels = iniInt(ini, L"game", L"real_models", L"jeu", L"vrais_modeles", 1) != 0;
     wchar_t lang[16] = {};
     GetPrivateProfileStringW(L"game", L"language", L"en", lang, 16, ini.c_str());
@@ -1087,6 +1120,11 @@ struct Zombie {
     // Remplacement (rules.h) : derniere fois vu par la camera, touche par une balle, avance de plus de 1,5 m.
     uint64_t lastSeen = 0, lastHit = 0, lastMove = 0;
     Vector3 anchor;
+    // Chemin a pied jusqu'a sa proie (namespace paths) : refus de suite, coupe depuis, derniere verification, relance
+    rules::Closing closing;
+    int cuts = 0;
+    uint64_t cutSince = 0, askedAt = 0, nudgedAt = 0;
+    bool suspect = false;
     rules::Stall stall;  // animal qui n'avance pas vers sa proie : tache relancee, puis pousse par le mod
     Vector3 prey;        // position de sa proie
     // Coop : numero commun a tous les joueurs. Chez l'hote, l'original (IA, PV) ; chez un invite, une copie qui suit
@@ -1285,6 +1323,7 @@ int g_map = 0;               // zone choisie dans le lobby (hote ou solo)
 std::string g_mapName;       // invite : la zone choisie par l'hote
 float g_mapRadius = 0.f;
 int g_mapDiff = -1;          // -1 : hote d'une version sans difficulte
+bool g_mapDark = false;      // invite : l'hote a choisi le Blackout
 std::string g_status;        // derniere nouvelle du lobby, affichee dans le menu
 uint64_t g_statusAt = 0;
 std::string g_code, g_localCode, g_vpnCode;  // codes d'invitation de l'hote : Internet, reseau local, Radmin VPN
@@ -1293,6 +1332,7 @@ void createLobby();
 void joinLobby(const std::string& code);
 void leaveLobby();
 void setMap(int i);
+void toggleBlackout();  // reglage du lobby (hote ou solo)
 void startGame();
 void sendInfo();  // pseudo ou personnage changes
 void drawTeam();
@@ -1675,8 +1715,33 @@ void pushToPrey(const Zombie& z) {
     vh::invoke<void>(id::SET_ENTITY_HEADING, z.ped, std::atan2(-dx, dy));
 }
 
+// Tous les ennemis dans un meme groupe : allies entre eux, ennemis du joueur. Sans cela, un coup de poing perdu sur un
+// voisin lancait une bagarre entre zombies (issue Undead 8). Ils ne peuvent plus se blesser non plus : un coup recu
+// d'un voisin comptait comme une balle du joueur.
+namespace ally {
+constexpr uint32_t kGroup = 0x29A2C7A9u;  // UNDEAD_HORDE
+void begin() {
+    alignas(16) uint64_t out[2] = {};
+    vh::invoke<bool>(id::ADD_RELATIONSHIP_GROUP, kGroup, reinterpret_cast<uint64_t>(out));
+    vh::invoke<void>(id::SET_RELATIONSHIP_BETWEEN_GROUPS, 1, kGroup, kGroup);
+}
+void against(const Ped& p) {  // un joueur ou sa marionnette
+    const uint32_t g = vh::invoke<uint32_t>(id::GET_PED_RELATIONSHIP_GROUP_HASH, p);
+    if (!g || g == kGroup) return;
+    vh::invoke<void>(id::SET_RELATIONSHIP_BETWEEN_GROUPS, 5, kGroup, g);
+    vh::invoke<void>(id::SET_RELATIONSHIP_BETWEEN_GROUPS, 5, g, kGroup);
+}
+void join(const Ped& p) {
+    vh::invoke<void>(id::SET_PED_RELATIONSHIP_GROUP_HASH, p, kGroup);
+    vh::invoke<void>(id::SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP, p, FALSE, kGroup);
+}
+void end() { vh::invoke<void>(id::REMOVE_RELATIONSHIP_GROUP, kGroup); }
+}  // namespace ally
+
 void setupZombie(Zombie& z, const Ped& target) {
     const Ped& p = z.ped;
+    ally::join(p);
+    ally::against(target);
     vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);  // la creation async les laisse invisibles
     vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
     vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
@@ -1717,6 +1782,134 @@ bool seen(Vector3 at) {  // peut-etre a l'ecran de ce PC
     return rules::inView(g_cam.ok, cam, g_cam.f, to);
 }
 
+// Un point pour un ennemi a cet endroit ? 0 : non (pas de sol, eau, hors de la zone), 1 : sol en pente ou sous un toit,
+// 2 : terrain degage a la hauteur du joueur. pos.z est mis au sol.
+int groundFor(Vector3& pos, float playerZ, bool anyZone = false) {
+    if (g_zone >= 0 && !anyZone && zoneGap(pos) > g_zones[size_t(g_zone)].radius - 4.f) return 0;
+    float high = 0.f, low = 0.f, gz = 0.f;
+    const bool hasHigh = groundZ(pos.x, pos.y, playerZ + 15.f, &high), hasLow = groundZ(pos.x, pos.y, playerZ + 2.f, &low);
+    const bool open = rules::pickGround(hasHigh, high, hasLow, low, playerZ, true, &gz);
+    if (!open && !rules::pickGround(hasHigh, high, hasLow, low, playerZ, false, &gz)) return 0;
+    float water = 0.f;
+    const bool wet = waterZ(pos.x, pos.y, playerZ + 15.f, &water);
+    if (rules::underWater(wet, water, gz, playerZ)) return 0;  // port, bassins
+    pos.z = gz + 0.2f;
+    return open ? 2 : 1;
+}
+int zoneDiff() { return g_zone >= 0 ? g_zones[size_t(g_zone)].diff : 0; }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chemins a pied (issue Undead 8) : au zoo, des zombies apparaissaient de l'autre cote d'une cloture et y restaient. Le
+// jeu calcule un chemin par seconde au plus, sans bloquer : le mod en demande un en continu, soit pour un ennemi qui
+// n'avance plus, soit pour un point autour du joueur. Les points bons servent aux apparitions suivantes ; un ennemi
+// sans chemin (deux refus) est refait ailleurs (rules::shouldRecycle).
+// ---------------------------------------------------------------------------------------------------------------
+namespace paths {
+constexpr uint64_t kEvery = 1050;
+rules::Spots g_spots;
+int g_query = 0;
+uint64_t g_askedAt = 0, g_nextAsk = 0, g_logAt = 0;
+Vector3 g_from, g_to;
+uint16_t g_zid = 0;  // ennemi concerne ; 0 : un point d'apparition
+int g_yes = 0, g_no = 0;
+
+void drop() {
+    if (g_query > 0) vh::invoke<bool>(id::NAVMESH_PATH_CLEAR, g_query);
+    g_query = 0;
+}
+void reset() {
+    drop();
+    g_spots.v.clear();
+    g_yes = g_no = 0;
+    g_logAt = now();
+}
+void ask(const Ped& ped, Vector3 from, Vector3 to, uint16_t zid, uint64_t t) {
+    const int q = vh::invoke<int>(id::NAVMESH_REQUEST_PATH, ped, from, to, 1);
+    if (q <= 0) {  // le jeu vient d'en calculer un pour quelqu'un d'autre
+        g_nextAsk = t + 200;
+        return;
+    }
+    g_query = q, g_askedAt = t, g_nextAsk = t + kEvery;
+    g_from = from, g_to = to, g_zid = zid;
+}
+rules::Walk result() {
+    if (!vh::invoke<bool>(id::NAVMESH_PATH_FOUND, g_query)) return rules::Walk::No;
+    const int n = std::min(vh::invoke<int>(id::NAVMESH_PATH_POINTS, g_query), 256);
+    if (n <= 0) return rules::Walk::Unknown;
+    Vector3 at = g_from;
+    float length = 0.f;
+    for (int i = 0; i < n; ++i) {
+        const Vector3 next = vh::invoke<Vector3>(id::NAVMESH_PATH_POINT, g_query, i);
+        length += dist(at, next);
+        at = next;
+    }
+    const float dx = at.x - g_to.x, dy = at.y - g_to.y;
+    return rules::walkResult(true, std::sqrt(dx * dx + dy * dy), at.z - g_to.z, length, dist(g_from, g_to));
+}
+void answer(rules::Walk w, uint64_t t) {
+    if (w == rules::Walk::Unknown) return;
+    const bool ok = w == rules::Walk::Yes;
+    if (!g_zid) {
+        ++(ok ? g_yes : g_no);
+        g_spots.add({g_from.x, g_from.y, g_from.z, g_to.x, g_to.y, t, ok});
+        return;
+    }
+    for (Zombie& z : g_z) {
+        if (z.zid != g_zid || z.dead) continue;
+        if (ok) z.cuts = 0, z.cutSince = 0;
+        else if (g_spots.count(g_to.x, g_to.y, t) && ++z.cuts >= 2 && !z.cutSince) {  // sinon : le joueur est perche, personne ne l'atteint
+            z.cutSince = t;
+            logf("ennemi sans chemin jusqu'au joueur (%.0f m) : il sera refait ailleurs", dist(g_from, g_to));
+        }
+    }
+}
+// A chaque image, chez l'hote ou en solo.
+void tick(uint64_t t) {
+    if (g_query > 0) {
+        const int st = vh::invoke<int>(id::NAVMESH_PATH_STATUS, g_query);
+        if (st == 2 && t - g_askedAt < 3000) return;
+        if (st == 1) answer(result(), t);
+        drop();
+        return;
+    }
+    if (t < g_nextAsk) return;
+    if (t - g_logAt > 30000) {
+        if (g_yes + g_no) logf("chemins verifies : %d points bons, %d coupes du joueur", g_yes, g_no);
+        g_logAt = t;
+    }
+    Vector3 c;
+    if (coop::hostGame()) {
+        if (!coop::spawnCenter(&c)) return;
+    } else {
+        const Ped p = me();
+        if (!exists(p) || isDead(p)) return;
+        c = coords(p);
+    }
+    // Un ennemi suspect d'abord ; un tour sur deux tant qu'il manque de bons points.
+    static bool turn = false;
+    turn = !turn;
+    Zombie* worst = nullptr;
+    if (turn || g_spots.count(c.x, c.y, t) >= 4)
+        for (Zombie& z : g_z)
+            if (!z.dead && z.suspect && t - z.askedAt > 3000 && exists(z.ped) && (!worst || z.askedAt < worst->askedAt)) worst = &z;
+    if (worst) {
+        worst->askedAt = t;
+        ask(worst->ped, coords(worst->ped), worst->prey, worst->zid, t);
+        return;
+    }
+    const rules::Range range = rules::spawnRange(zoneDiff(), false);
+    for (int i = 0; i < 6; ++i) {
+        const float a = frand(0.f, 6.2831853f), d = frand(range.lo, range.hi + 2.f);
+        Vector3 pos = c;
+        pos.x += std::cos(a) * d, pos.y += std::sin(a) * d;
+        if (groundFor(pos, c.z) != 2 || g_spots.known(pos.x, pos.y, pos.z, c.x, c.y, t) != rules::Walk::Unknown) continue;
+        ask(Ped{}, pos, c, 0, t);
+        return;
+    }
+    g_nextAsk = t + 250;
+}
+}  // namespace paths
+
 void spawnZombie() {
     Ped p = me();
     Vector3 c;
@@ -1751,14 +1944,25 @@ void spawnZombie() {
     const char* name = sp >= 0 ? g_species[sp].name : m->name;
     const uint64_t key = sp >= 0 ? g_species[sp].key : m->key;
 
-    // Terrain degage a la hauteur du joueur et hors de l'ecran ; en secours, un point visible, puis un sol en pente.
+    // Un chemin mene au joueur, terrain degage a sa hauteur, hors de l'ecran ; en secours, un point visible, puis un sol en
+    // pente, puis un point coupe du joueur (tout vaut mieux que rien : il sera refait ailleurs).
     // Jamais sur un toit : les zombies y restaient plantes (issue #8).
     constexpr int kTries = 24;
     Vector3 pos = c, spare = c;
     bool placed = false;
     int spareRank = 0;
     float spareD = 0.f;
-    const int diff = g_zone >= 0 ? g_zones[size_t(g_zone)].diff : 0;
+    const int diff = zoneDiff();
+    const uint64_t at = now();
+    {  // d'abord un point dont on sait qu'un chemin mene au joueur
+        const rules::Range range = rules::spawnRange(diff, sp >= 0);
+        rules::Spot* s = paths::g_spots.pick(c.x, c.y, at, range.lo, range.hi + 4.f, unsigned(g_rng()), [&](const rules::Spot& s) {
+            Vector3 v = c;
+            v.x = s.x, v.y = s.y, v.z = s.z;
+            return !seen(v) && (g_zone < 0 || zoneGap(v) < g_zones[size_t(g_zone)].radius - 4.f);
+        });
+        if (s) pos.x = s->x, pos.y = s->y, pos.z = s->z, s->used = at, placed = true;
+    }
     for (int tries = 0; tries < kTries && !placed; ++tries) {
         float a = frand(0.f, 6.2831853f);
         const rules::Range range = rules::spawnRange(tries < kTries / 2 ? diff : 0, sp >= 0);  // rien de cache pres du joueur : plus loin
@@ -1770,17 +1974,11 @@ void spawnZombie() {
         }
         pos.x = c.x + std::cos(a) * d;
         pos.y = c.y + std::sin(a) * d;
-        if (g_zone >= 0 && !lastTry && zoneGap(pos) > g_zones[size_t(g_zone)].radius - 4.f) continue;  // dans la zone
-        float high = 0.f, low = 0.f, gz = 0.f;
-        const bool hasHigh = groundZ(pos.x, pos.y, c.z + 15.f, &high), hasLow = groundZ(pos.x, pos.y, c.z + 2.f, &low);
-        const bool open = rules::pickGround(hasHigh, high, hasLow, low, c.z, true, &gz);
-        if (!open && !rules::pickGround(hasHigh, high, hasLow, low, c.z, false, &gz)) continue;
-        float water = 0.f;
-        const bool wet = waterZ(pos.x, pos.y, c.z + 15.f, &water);
-        if (rules::underWater(wet, water, gz, c.z)) continue;  // port, bassins
-        pos.z = gz + 0.2f;
-        if (open && !seen(pos)) placed = true;
-        else if (const int rank = open ? 2 : 1; rank > spareRank || (rank == spareRank && d > spareD)) spare = pos, spareRank = rank, spareD = d;
+        const int ground = groundFor(pos, c.z, lastTry);
+        if (!ground) continue;
+        const bool cut = paths::g_spots.known(pos.x, pos.y, pos.z, c.x, c.y, at) == rules::Walk::No;  // derriere une cloture
+        if (ground == 2 && !cut && !seen(pos)) placed = true;
+        else if (const int rank = cut ? 1 : ground + 1; rank > spareRank || (rank == spareRank && d > spareD)) spare = pos, spareRank = rank, spareD = d;
     }
     if (!placed && spareRank) pos = spare, placed = true;
     if (!placed) pos.z = c.z + 0.5f;
@@ -1823,6 +2021,7 @@ void spawnZombie() {
     z.runner = sp >= 0 || frand(0.f, 1.f) < g_runnerChance;
     z.born = z.lastNear = z.lastMove = now();
     z.anchor = pos;
+    z.prey = c;
     z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
     setupZombie(z, p);
     z.lastPos = pos;
@@ -2256,6 +2455,12 @@ void updateZombies() {
         if (dist(zp, z.anchor) > 1.5f) z.anchor = zp, z.lastMove = t;
         rules::Watch w;
         w.born = z.born, w.lastNear = z.lastNear, w.lastSeen = z.lastSeen, w.lastHit = z.lastHit, w.lastMove = z.lastMove;
+        w.cutSince = z.cutSince;
+        z.prey = c;
+        // Il ne bouge plus, ou il tourne sans se rapprocher : le mod verifiera qu'un chemin mene au joueur
+        const uint64_t away = rules::notCloser(z.closing, t, d);
+        z.suspect = d > 6.f && (t - z.lastMove > 5000 || away > 15000);
+        if (!z.suspect && d < 6.f) z.cuts = 0, z.cutSince = 0;
         if (rules::shouldRecycle(w, t, d, z.species >= 0 || lastOnes)) {  // trop loin ou coince, et pas sous nos yeux : recree
             removeBlip(z.blip);
             deleteEntity(z.ped);
@@ -2264,7 +2469,7 @@ void updateZombies() {
             ++g_toSpawn;
             if (z.species >= 0) g_queue.push_back(z.species);
             if (co) coop::zombieGone(z);
-            logf("ennemi %d trop loin ou coince (%.0f m) : recree", idx, d);
+            logf("ennemi %d %s (%.0f m) : recree", idx, z.cutSince ? "sans chemin jusqu'au joueur" : "trop loin ou coince", d);
             continue;
         }
         // Voix des zombies, jouees depuis le zombie (distance, direction). Cri plus souvent quand il est tout pres.
@@ -2286,8 +2491,14 @@ void updateZombies() {
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }
+        // Zombie plante loin du joueur : en combat sans pouvoir l'atteindre, le jeu lui fait jouer des cris de victoire.
+        if (z.species < 0 && d > 8.f && t - z.lastMove > 4000 && t - z.nudgedAt > 4000) {
+            vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
+            z.engaged = false;
+            z.nextTask = 0;
+            z.nudgedAt = t;
+        }
         if (z.species >= 0) {
-            z.prey = c;
             if (rules::stalled(z.stall, t, zp.x, zp.y, d, biteRange(z.species))) {
                 static int logs = 0;
                 if (++logs <= 80) logf("ennemi %d (%s) n'avance pas (%.0f m) : %s", idx, g_species[z.species].name, d,
@@ -2335,17 +2546,19 @@ void updateZombies() {
 // ---------------------------------------------------------------------------------------------------------------
 uint32_t g_batHash = 0;
 int g_savedHour = -1, g_savedMinute = 0;
+bool g_blackout = false;  // la partie en cours (ou qui se lance) est en Blackout
 
 // Nuit pendant le mode (horloge figee), heure d'avant rendue a la fin.
 void setNight(bool on) {
+    const int hour = C.nightHour < 0 && g_blackout ? 0 : C.nightHour;  // un blackout en plein jour ne se verrait pas
     if (on) {
-        if (C.nightHour < 0) return;
+        if (hour < 0) return;
         if (g_savedHour < 0) {
             g_savedHour = vh::invoke<int>(id::GET_CLOCK_HOURS);
             g_savedMinute = vh::invoke<int>(id::GET_CLOCK_MINUTES);
-            logf("nuit : %02d:00 (il etait %02d:%02d)", C.nightHour, g_savedHour, g_savedMinute);
+            logf("nuit : %02d:00 (il etait %02d:%02d)", hour, g_savedHour, g_savedMinute);
         }
-        vh::invoke<void>(id::SET_CLOCK_TIME, C.nightHour, 0, 0, FALSE);
+        vh::invoke<void>(id::SET_CLOCK_TIME, hour, 0, 0, FALSE);
         vh::invoke<void>(id::PAUSE_CLOCK, TRUE, FALSE);
     } else if (g_savedHour >= 0) {
         vh::invoke<void>(id::SET_CLOCK_TIME, g_savedHour, g_savedMinute, 0, FALSE);
@@ -2354,6 +2567,66 @@ void setNight(bool on) {
         g_savedHour = -1;
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Blackout (idee de l'issue Undead 8) : toutes les lumieres de la carte eteintes. Les autres mods n'eteignent que les
+// lumieres lointaines (DISABLE_LODLIGHTS) ; ici le mod met aussi a zero les multiplicateurs de lumiere du jeu (ses
+// fichiers timecycle) : lampadaires, interieurs, vehicules, enseignes, fenetres et leur lumiere renvoyee. Restent la
+// lune, les tirs, le feu et la lampe des armes. ViceHook les tient a chaque image et les rend quand on les libere.
+// ---------------------------------------------------------------------------------------------------------------
+namespace blackout {
+constexpr const char* kVars[] = {"light_override_mapdata_intensity", "light_override_interior_intensity", "light_override_vehicle_intensity",
+                                 "light_override_tc_synced_intensity", "global_emissive_scale", "window_emissive_intensity_multiplier",
+                                 "indirect_light_emissive_multiplier", "indirect_light_local_lights_multiplier", "light_distance_intensity"};
+constexpr const wchar_t* kFlag = L"UNDEAD_BLACKOUT";  // rechargement du mod (Inser) en pleine partie
+bool g_on = false;
+
+uint32_t joaat(const char* n) {
+    uint32_t h = 0;
+    for (; *n; ++n) h += uint8_t(*n), h += h << 10, h ^= h >> 6;
+    h += h << 3, h ^= h >> 11;
+    return h + (h << 15);
+}
+bool full() { return vhopt::varSet && vhopt::varClear; }  // sinon : lumieres lointaines seulement
+void clearVars() {
+    if (vhopt::varClear)
+        for (const char* v : kVars) vhopt::varClear(joaat(v));
+}
+void set(bool on) {
+    if (on == g_on) return;
+    g_on = on;
+    SetEnvironmentVariableW(kFlag, on ? L"1" : nullptr);
+    vh::invoke<void>(id::DISABLE_LODLIGHTS, on ? TRUE : FALSE);
+    if (!on) {
+        clearVars();
+        logf("blackout : lumieres rendues");
+        return;
+    }
+    int held = 0;
+    if (full())
+        for (const char* v : kVars) {
+            float was = -1.f;
+            if (vhopt::varGet) vhopt::varGet(joaat(v), &was);
+            const bool ok = vhopt::varSet(joaat(v), 0.f);
+            held += ok;
+            logf("blackout : %s (%.2f) %s", v, was, ok ? "a zero" : "REFUSE");
+        }
+    if (held) return;
+    logf("blackout : ce ViceHook ne sait pas couper les lumieres proches, lumieres lointaines seulement");
+    notify(T("Blackout partiel : installe le dernier ViceHook pour tout \xC3\xA9teindre.", "Partial blackout: install the latest ViceHook to kill every light."));
+}
+void hold() {  // le jeu peut les rallumer en chargeant un quartier
+    if (g_on) vh::invoke<void>(id::DISABLE_LODLIGHTS, TRUE);
+}
+void recover() {
+    wchar_t v[4] = {};
+    if (!GetEnvironmentVariableW(kFlag, v, 4)) return;
+    SetEnvironmentVariableW(kFlag, nullptr);
+    vh::invoke<void>(id::DISABLE_LODLIGHTS, FALSE);
+    clearVars();
+    logf("blackout coupe par le rechargement : lumieres rendues");
+}
+}  // namespace blackout
 
 // ---------------------------------------------------------------------------------------------------------------
 // Profil criminel (temperament) fige pendant le mode : tuer des zombies ne doit pas le changer.
@@ -2632,6 +2905,10 @@ void startMode(int zone) {
         const uint64_t startedAt = now();
         cine::begin(z);
         setNight(true);  // pendant le noir du debut : l'heure ne change pas a l'ecran
+        blackout::set(g_blackout);
+        ally::begin();
+        ally::against(p);
+        paths::reset();
         teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
         p = me();
         coop::g_down = false;
@@ -2740,6 +3017,9 @@ void stopMode(const char* why) {
             if (health(p) > g_origMaxHp) setHealth(p, g_origMaxHp);
         }
         setNight(false);
+        blackout::set(false);
+        paths::reset();
+        ally::end();
         if (g_haveReturn) {
             teleportTo(g_returnPos, g_returnHeading);  // retour la ou la partie a ete lancee
             g_haveReturn = false;
@@ -3143,6 +3423,12 @@ std::vector<Row> rows() {
             r.push_back({T("CARTE", "MAP"), map, !guest && zones, [] { go(P_MAP); }, nullptr,
                          guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
                                : T("Choisis o\xC3\xB9 vous allez survivre (zones.txt).", "Choose where you will survive (zones.txt).")});
+            const bool dark = guest ? coop::g_mapDark : C.blackout;
+            r.push_back({"BLACKOUT", dark ? T("Oui", "On") : T("Non", "Off"), !guest, [] { coop::toggleBlackout(); },
+                         guest ? std::function<void(int)>() : [](int) { coop::toggleBlackout(); },
+                         guest              ? T("C'est l'h\xC3\xB4te qui choisit.", "The host decides.")
+                         : blackout::full() ? T("Toutes les lumi\xC3\xA8res de la carte sont coup\xC3\xA9" "es.", "Every light on the map is out.")
+                                            : T("Partiel : il faut le dernier ViceHook pour tout \xC3\xA9teindre.", "Partial: you need the latest ViceHook to kill every light.")});
             r.push_back({T("PARAM\xC3\x88TRES DU LOBBY", "LOBBY SETTINGS"), "", true, [] { go(P_LOBBY); }, nullptr,
                          host    ? T("Ton code d'invitation, fermer le lobby.", "Your invite code, close the lobby.")
                          : guest ? T("Quitter le lobby.", "Leave the lobby.")
@@ -3305,8 +3591,10 @@ void bracket(float x, float y, float w, float h, uint32_t c) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Interface : images fabriquees par tools\uibake.cpp (ZombieMode\ui), texte avec espacement des lettres quand le
-// ViceHook du mod est la (drawTextEx / measureText), sinon les polices de base.
+// Interface : images fabriquees par tools\uibake.cpp (ZombieMode\ui), texte avec espacement des lettres. Trois cas :
+//  - ViceHook officiel (createFont, getTextWidthFont) : le mod cree ses polices et place lui-meme chaque lettre ;
+//  - ancien ViceHook.dll livre avec le mod jusqu'a la 1.5 (drawTextEx, measureText) : il sait tout faire ;
+//  - ni l'un ni l'autre (VISE) : les polices de base, sans espacement.
 // ---------------------------------------------------------------------------------------------------------------
 namespace ui {
 enum Tex { BG, LOGO, BRUSH, BRUSH_DARK, BAND, EMBER, GRAD_H, GRAD_V, GRAD_UP, VIGNETTE, BLOOD, MAP, PANEL, GO_EN, GO_FR,
@@ -3321,14 +3609,41 @@ using TextExFn = void (*)(const char*, float, float, float, uint32_t, int, int, 
 using MeasureFn = float (*)(const char*, float, int, float);
 TextExFn g_textEx = nullptr;
 MeasureFn g_measure = nullptr;
+using CreateFontFn = int (*)(const char*, int, BOOL);
+using WidthFontFn = float (*)(const char*, float, int);
+CreateFontFn g_createFont = nullptr;
+WidthFontFn g_widthFont = nullptr;
+int g_font[F_RCOND + 1] = {0, 1, 2, 3, 4, 5, -1, -1, -1, -1, -1};  // numeros chez ViceHook : 0 a 5 sont les siens
+
+// Nos polices, par leur nom Windows ; a defaut (police absente), la plus proche de celles de ViceHook.
+void makeFonts() {
+    static constexpr struct {
+        int font;
+        const char* family;
+        int weight, fallback;
+    } kOurs[] = {{F_LCOND, "Bahnschrift SemiLight Condensed", 350, 4}, {F_SBCOND, "Bahnschrift SemiBold Condensed", 600, 2},
+                 {F_BLACK, "Segoe UI Black", 900, 0}, {F_INK, "Ink Free", 400, 0}, {F_RCOND, "Bahnschrift Condensed", 400, 3}};
+    for (const auto& f : kOurs) {
+        g_font[f.font] = g_createFont ? g_createFont(f.family, f.weight, FALSE) : -1;
+        if (g_font[f.font] < 0) g_font[f.font] = f.fallback;
+    }
+}
+
+void bindText(HMODULE vh) {
+    g_textEx = reinterpret_cast<TextExFn>(GetProcAddress(vh, "drawTextEx"));
+    g_measure = reinterpret_cast<MeasureFn>(GetProcAddress(vh, "measureText"));
+    if (g_textEx && g_measure) return;
+    g_textEx = nullptr, g_measure = nullptr;
+    g_createFont = reinterpret_cast<CreateFontFn>(GetProcAddress(vh, "createFont"));
+    g_widthFont = reinterpret_cast<WidthFontFn>(GetProcAddress(vh, "getTextWidthFont"));
+    if (!g_createFont || !g_widthFont) g_createFont = nullptr, g_widthFont = nullptr;
+}
 
 void load() {
     if (g_loaded) return;
     g_loaded = true;
-    if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) {
-        g_textEx = reinterpret_cast<TextExFn>(GetProcAddress(vh, "drawTextEx"));
-        g_measure = reinterpret_cast<MeasureFn>(GetProcAddress(vh, "measureText"));
-    }
+    if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) bindText(vh);
+    if (!g_textEx) makeFonts();
     const char* names[] = {"bg_lobby", "logo", "brush_sel", "brush_dark", "brush_band", "ember", "grad_h", "grad_v", "grad_up", "vignette",
                            "blood_edge", "map_card", "panel", "gameover_en", "gameover_fr", "icon_instakill", "icon_double",
                            "icon_ammo", "icon_nuke"};
@@ -3341,23 +3656,103 @@ void load() {
     }
     preloadTex(g_tex, TEX_COUNT);
     logf("interface : %s, textes %s", g_tex[BG] >= 0 ? "images chargees" : "IMAGES ABSENTES (ZombieMode\\ui)",
-         g_textEx ? "avec espacement" : "sans espacement (ViceHook ancien)");
+         g_textEx ? "avec espacement (ancien ViceHook du mod)" : g_widthFont ? "avec espacement" : "sans espacement (VISE ou ViceHook ancien)");
 }
 void img(int t, float x, float y, float w, float h, float a = 1.f) {
     if (g_tex[t] >= 0 && a > 0.003f) drawImage(g_tex[t], x, y, w, h, std::min(1.f, a));
 }
+// Avance d'un caractere : part de la largeur de l'ecran, pour une taille de 1. Mesuree une fois par police et caractere ;
+// tout est refait si la forme de la fenetre change. 0 tant que ViceHook ne sait pas mesurer (pas encore de fenetre).
+std::unordered_map<uint64_t, float> g_adv;
+float windowAspect() {  // hauteur / largeur de la fenetre du jeu
+    static uint64_t checkAt = 0;
+    static float a = kAsp;
+    if (const uint64_t t = now(); t >= checkAt) {
+        checkAt = t + 500;
+        const HWND w = GetForegroundWindow();
+        DWORD pid = 0;
+        RECT r;
+        if (w && GetWindowThreadProcessId(w, &pid) && pid == GetCurrentProcessId() && GetClientRect(w, &r) && r.right > 0 && r.bottom > 0)
+            a = float(r.bottom) / float(r.right);
+    }
+    return a;
+}
+float (*g_aspect)() = windowAspect;
+float probe(const char* s, int font) { return g_widthFont(s, 0.1f, font) * 10.f; }
+float advance(uint32_t cp, const char* ch, int len, int font) {
+    static uint64_t checkAt = 0;
+    static float shape = 0.f;
+    if (const uint64_t t = now(); t >= checkAt) {
+        checkAt = t + 500;
+        const float m = probe("MMMM", g_font[F_SBCOND]);
+        if (std::fabs(m - shape) > 1e-5f) g_adv.clear(), shape = m;
+    }
+    const uint64_t key = uint64_t(uint32_t(font)) << 32 | cp;
+    if (const auto it = g_adv.find(key); it != g_adv.end()) return it->second;
+    char b[8] = {'|'};
+    memcpy(b + 1, ch, size_t(len));
+    b[len + 1] = '|';  // entre deux barres : une espace compte aussi
+    const float w = probe(b, font), bars = probe("||", font);
+    if (w <= 0.f || bars <= 0.f) return 0.f;
+    return g_adv[key] = std::max(0.f, w - bars);
+}
+struct Glyph {
+    char s[5];
+    float adv;
+};
+// Les lettres d'un texte et sa largeur (sans l'espacement) pour une taille de 1 ; vide si on ne sait pas mesurer.
+float glyphs(const std::string& s, int font, std::vector<Glyph>& out) {
+    out.clear();
+    float total = 0.f;
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t c = uint8_t(s[i]);
+        const int len = int(std::min(s.size() - i, size_t(c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4)));
+        uint32_t cp = 0;
+        for (int k = 0; k < len; ++k) cp = cp << 8 | uint8_t(s[i + size_t(k)]);
+        Glyph g{};
+        memcpy(g.s, s.data() + i, size_t(len));
+        g.adv = advance(cp, g.s, len, font);
+        if (g.adv <= 0.f) {
+            out.clear();
+            return 0.f;
+        }
+        total += g.adv;
+        out.push_back(g);
+        i += size_t(len);
+    }
+    return total;
+}
 // Texte avec espacement (en em), ombre douce en option.
 void text(const std::string& s, float x, float y, float size, uint32_t c, int align, int font, float track = 0.f, bool shadow = false) {
     if (s.empty() || !(c & 0xFF)) return;
+    const int f = g_font[font];
+    static std::vector<Glyph> g;
+    g.clear();
+    float left = x, gap = 0.f;
+    if (!g_textEx && g_widthFont && track != 0.f) {  // le ViceHook officiel n'a pas d'espacement libre : une lettre a la fois
+        const float w = glyphs(s, f, g) * size;
+        gap = track * size * g_aspect();
+        const float full = w + gap * float(g.size() - (g.empty() ? 0 : 1));
+        if (align == 1) left -= full * 0.5f;
+        else if (align == 2) left -= full;
+    }
     auto one = [&](float dx, float dy, uint32_t col) {
-        if (g_textEx) g_textEx(s.c_str(), x + dx, y + dy, size, col, align, font, track);
-        else drawTextF(s.c_str(), x + dx, y + dy, size, col, align, font > 5 ? (font == F_LCOND ? F_LIGHT : F_BOLD) : font);
+        if (g_textEx) return g_textEx(s.c_str(), x + dx, y + dy, size, col, align, font, track);
+        if (g.empty()) return drawTextF(s.c_str(), x + dx, y + dy, size, col, align, f);
+        float at = left + dx;
+        for (const Glyph& ch : g) {
+            if (ch.s[0] != ' ') drawTextF(ch.s, at, y + dy, size, col, 0, f);
+            at += ch.adv * size + gap;
+        }
     };
     if (shadow) one(size * 0.05f * kAsp, size * 0.07f, withAlpha(0x000000C0, float(c & 0xFF) / 255.f));
     one(0, 0, c);
 }
 float width(const std::string& s, float size, int font, float track = 0.f) {
     if (g_measure) return g_measure(s.c_str(), size, font, track);
+    static std::vector<Glyph> g;
+    if (g_widthFont && !s.empty())
+        if (const float w = glyphs(s, g_font[font], g); w > 0.f) return w * size + track * size * g_aspect() * float(g.size() - 1);
     int n = 0;
     for (unsigned char ch : s) n += (ch & 0xC0) != 0x80;
     return float(n) * size * kAsp * (0.48f + track);
@@ -3526,8 +3921,8 @@ void drawMenu() {
 
     // ---- liste ----
     const bool typing = g_page == P_JOIN || g_page == P_NICK;
-    const bool dense = r.size() > 7;
-    const float rowH = dense ? 0.041f : 0.056f, size = dense ? 0.026f : 0.036f, top = 0.3f, maxH = 0.62f - top;
+    const bool dense = r.size() > 7, six = !dense && r.size() > 5;  // 6 ou 7 lignes : un peu plus serrees, la carte garde sa place
+    const float rowH = dense ? 0.041f : six ? 0.0455f : 0.056f, size = dense ? 0.026f : six ? 0.031f : 0.036f, top = 0.3f, maxH = 0.62f - top;
     const int vis = std::max(1, int(maxH / rowH));
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + vis) g_scroll = g_sel - vis + 1;
@@ -3598,7 +3993,8 @@ void drawMenu() {
                 text(diffName(diff), cx + cw - 0.012f, cy + 0.011f, 0.016f, withAlpha(diffColor(diff), open), 2, F_SBCOND, 0.2f);
             text(mapName.empty() ? "\xE2\x80\x94" : upper(mapName), cx + 0.012f, cy + ch - 0.07f, 0.042f, withAlpha(kBone, open), 0, F_SBCOND, 0.03f, true);
             if (rad > 0.f)
-                text(fmt(T("LEONIDA  \xC2\xB7  RAYON %.0f M", "LEONIDA  \xC2\xB7  %.0f M RADIUS"), rad), cx + 0.012f, cy + ch - 0.024f, 0.014f,
+                text(fmt(T("LEONIDA  \xC2\xB7  RAYON %.0f M", "LEONIDA  \xC2\xB7  %.0f M RADIUS"), rad) + ((guest ? coop::g_mapDark : C.blackout) ? "  \xC2\xB7  BLACKOUT" : ""),
+                     cx + 0.012f, cy + ch - 0.024f, 0.014f,
                      withAlpha(0xC9BFAEFFu, open), 0, F_RCOND, 0.2f);
         }
     }
@@ -4128,6 +4524,7 @@ void updatePause(uint64_t t) {
                 z.nextTask = 0;
                 z.stall.since = 0;
                 z.lastNear = z.lastMove = t;  // le temps de pause ne compte pas comme un blocage
+                z.closing = {}, z.cuts = 0, z.cutSince = 0, z.suspect = false;
             }
     }
     if (want != g_paused) logf(want ? "pause : zombies figes" : "pause terminee");
@@ -4444,6 +4841,7 @@ void sendLobby() {
     const bool has = g_map >= 0 && g_map < int(g_zones.size());
     w.str(has ? g_zones[size_t(g_map)].name : std::string()).f32(has ? g_zones[size_t(g_map)].radius : 0.f).u8(g_game ? 1 : 0);
     w.u8(has ? uint8_t(g_zones[size_t(g_map)].diff) : 0);  // a la fin : un invite en 1.4 l'ignore
+    w.u8(C.blackout ? 1 : 0);                              // idem pour la 1.5
     S.sendReliable(-1, w.b);
     g_lobbyAt = now();
 }
@@ -4572,7 +4970,7 @@ void startGame() {
     if (isHost()) {
         const Zone& z = g_zones[size_t(g_map)];
         net::Writer w;
-        w.u8(M_START).str(z.name).f32(z.pos.x).f32(z.pos.y).f32(z.pos.z).f32(z.heading).f32(z.radius).u8(uint8_t(z.diff));
+        w.u8(M_START).str(z.name).f32(z.pos.x).f32(z.pos.y).f32(z.pos.z).f32(z.heading).f32(z.radius).u8(uint8_t(z.diff)).u8(C.blackout ? 1 : 0);
         S.sendReliable(-1, w.b);
         S.acceptJoins = false;
         S.refuseText = "game in progress";
@@ -4583,7 +4981,15 @@ void startGame() {
         sendLobby();
         logf("coop : partie lancee pour %d joueurs, zone %s", S.count(), z.name.c_str());
     }
+    g_blackout = C.blackout;
     startMode(g_map);
+}
+
+void toggleBlackout() {
+    if (isGuest() || running()) return;
+    C.blackout = !C.blackout;
+    saveBlackout();
+    sendLobby();
 }
 
 void sendInfo() {
@@ -4738,6 +5144,8 @@ void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos
             return;
         }
         const Ped& p = z.ped;
+        ally::join(p);
+        ally::against(me());
         vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);
         vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
         vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
@@ -5092,6 +5500,7 @@ void onData(int from, const std::vector<uint8_t>& d) {
         r.u8();
         g_mapDiff = r.u8();
         if (r.bad) g_mapDiff = -1;  // hote en 1.4 : pas de difficulte
+        g_mapDark = r.u8() == 1 && !r.bad;  // absent avec un hote en 1.5
         return;
     }
     case M_INFO: {
@@ -5115,6 +5524,7 @@ void onData(int from, const std::vector<uint8_t>& d) {
         z.radius = r.f32();
         if (r.bad) return;
         z.diff = r.u8();  // absent (0) avec un hote en 1.4
+        g_blackout = r.u8() == 1 && !r.bad;  // absent avec un hote en 1.5
         int idx = -1;  // la zone de l'hote, meme si elle n'est pas dans nos zones.txt (pas enregistree)
         for (size_t i = 0; i < g_zones.size(); ++i)
             if (g_zones[i].name == z.name && dist(g_zones[i].pos, z.pos) < 1.f) idx = int(i);
@@ -5419,6 +5829,7 @@ void start() {
 void mainFiber() {
     logf("fibre principale demarree (ViceHook %06X, jeu %u)", getHookVersion(), getGameVersion());
     cine::recover();
+    blackout::recover();
     realmodels::start();  // deja fait par ViceHookOnLoad, sauf avec un ViceHook.dll sans cet appel
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
     bool sweepDue = false;
@@ -5430,6 +5841,7 @@ void mainFiber() {
         if (running()) {
             const Ped p = me();
             holdWorldThisFrame();
+            blackout::hold();
             if (t >= nextWanted) {
                 nextWanted = t + 200;
                 if (exists(p)) holdNoPolice(p);
@@ -5497,6 +5909,7 @@ void mainFiber() {
             if (g_phase == Phase::Wave) trackHits();
             if (playing()) updateBonuses();
             if (running()) temper::guard(t);
+            if (!coop::guestGame() && !g_paused && (playing() || g_phase == Phase::Preparing) && !g_loading) paths::tick(t);
             if (coop::guestGame()) {
                 // Invite : l'hote decide des manches et des zombies ; ici les copies suivent ses positions.
                 if (g_phase == Phase::Wave) coop::updateCopies();
@@ -5583,6 +5996,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     } else if (reason == DLL_PROCESS_DETACH) {
         if (HANDLE process = g_renderProcess.exchange(nullptr)) CloseHandle(process);
         temper::unlock();  // rechargement du mod (Inser) en pleine partie : rendre le profil
+        if (blackout::g_on) blackout::clearVars();
         keyboardHandlerUnregister(onKey);
         scriptUnregister(module);
         if (g_log) fclose(g_log);

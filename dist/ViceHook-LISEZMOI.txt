@@ -1,0 +1,15 @@
+ViceHook 0.31.0, by Ethan Aldrich (0x000NULL) - https://github.com/0x000NULL/vicehook
+
+OPTIONAL. Leonida Undead needs ViceHook to run. This is the official ViceHook.dll, unchanged.
+  - You already have ViceHook 0.31.0 or newer: do NOT copy this file, keep yours.
+  - You do not have ViceHook, or you come from Leonida Undead 1.5.0 or older: copy ViceHook.dll into the "mods"
+    folder next to vodka.exe (replace the old one if asked).
+  - You use VISE: do not copy it, VISE has its own.
+
+FACULTATIF. Leonida Undead a besoin de ViceHook pour marcher. Voici le ViceHook.dll officiel, non modifie.
+  - Tu as deja ViceHook 0.31.0 ou plus recent : ne copie PAS ce fichier, garde le tien.
+  - Tu n'as pas ViceHook, ou tu viens de Leonida Undead 1.5.0 ou avant : copie ViceHook.dll dans le dossier
+    "mods" a cote de vodka.exe (remplace l'ancien si on te le demande).
+  - Tu utilises VISE : ne le copie pas, VISE a le sien.
+
+Licence: MIT (LICENSE, NOTICE.md).
