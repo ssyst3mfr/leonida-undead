@@ -95,6 +95,8 @@ ID2D1Factory* d2d;
 IDWriteFactory* dw;
 IWICImagingFactory* wic;
 
+bool g_clear = false;  // fond transparent : ecrans de la page GitHub
+
 bool shot(const std::wstring& path, int hud = 0) {
     static const int w = _wgetenv(L"MT_W") ? _wtoi(_wgetenv(L"MT_W")) : 1600, h = w * 9 / 16;
     IWICBitmap* target = nullptr;
@@ -104,8 +106,10 @@ bool shot(const std::wstring& path, int hud = 0) {
                    D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED)), &rt)))
         return false;
     ov::overlayBeginFrame();
-    drawRect(0, 0, 1, 1, 0x4A6A80FF);          // le jeu
-    drawRect(0.02f, 0.72f, 0.2f, 0.24f, 0x7FA36AFF);  // la minimap
+    if (!g_clear) {
+        drawRect(0, 0, 1, 1, 0x4A6A80FF);                 // le jeu
+        drawRect(0.02f, 0.72f, 0.2f, 0.24f, 0x7FA36AFF);  // la minimap
+    }
     if (hud == 2) drawHud();
     if (hud) coop::drawTeam();
     else drawMenu();
@@ -205,6 +209,78 @@ void zonesTest() {
     g_dir = before;
     g_zones.clear();
     std::puts(g_bad ? "zones : DES TESTS ONT ECHOUE" : "zones : TOUT EST BON");
+}
+
+// Ecrans de la page GitHub (MT_PAGE=1), en anglais et en francais, avec les cartes livrees et un fond transparent en jeu :
+// tools/make_readme_images.py les pose sur ses decors.
+void pageShots(const std::wstring& out) {
+    g_clear = true;
+    C.damageNumbers = true;
+    C.blackout = false;
+    dmg::g_nums.clear();
+    g_loading = false;
+    g_zones = {{"Prison", {}, 0.f, 150.f, 0}, {"Junkyard", {}, 0.f, 275.f, 0}, {"Port Area / Zone Portuaire", {}, 0.f, 200.f, 0}, {"Zoo", {}, 0.f, 200.f, 1}};
+    coop::S.host(27499, g_nick, 0, nullptr);
+    coop::g_game = false;
+    mate(0, "Ghost", 0);
+    mate(1, "Kevin_Leonida", 1);
+    mate(2, "Lisa", 0);
+    coop::g_mates[2].dead = false;
+    auto num = [](float x, float y, int v, bool gold, bool kill, int age, float lift) {
+        dmg::Num n{};
+        n.at.x = x, n.at.y = y, n.value = v, n.gold = gold, n.kill = kill, n.t = now() - age, n.lift = n.shown = lift;
+        dmg::g_nums.push_back(n);
+    };
+    for (int fr = 0; fr < 2; ++fr) {
+        const std::wstring end = fr ? L"-fr.png" : L".png";
+        g_en = !fr;
+        g_phase = Phase::Off;
+        g_zone = -1;
+        g_menuOpen = true;
+        coop::g_game = false;
+        coop::g_mates[1].fresh = coop::g_mates[2].fresh = false;  // « pret » dans le lobby
+        coop::setMap(0);
+        coop::status(fr ? "Lisa a rejoint le lobby." : "Lisa joined the lobby.");
+        go(P_MAIN);
+        shot(out + L"\\page-lobby" + end);
+        go(P_MAP);
+        g_sel = 3;
+        shot(out + L"\\page-maps" + end);
+        g_phase = Phase::Wave;
+        g_zone = 0;
+        g_round = 7;
+        g_money = 4350;
+        coop::g_statusAt = 0;
+        go(P_SHOP);
+        shot(out + L"\\page-shop" + end);
+        g_menuOpen = false;
+        coop::g_game = true;
+        coop::g_mates[1].fresh = true, coop::g_mates[1].hp = 72;
+        coop::g_mates[2].fresh = true, coop::g_mates[2].hp = 100;
+        g_toSpawn = 9;
+        g_msgAt = 0;
+        g_bonusLeft[B_INSTA] = 0;
+        g_bonusLeft[B_DOUBLE] = 42000;
+        for (int k = 0; k < 40; ++k) drawHud();  // le compteur d'argent rattrape la valeur
+        for (int blackout = 0; blackout < 2; ++blackout) {
+            dmg::g_nums.clear();
+            num(0.536f, 0.560f, 117, true, true, 230, 0.f);  // tete en manche 7 : headValue(7) x 30
+            num(0.700f, 0.590f, 30, false, false, 250, 0.038f);
+            num(0.700f, 0.590f, 30, false, false, 200, 0.f);
+            shot(out + (blackout ? L"\\page-hud-dark" : L"\\page-hud") + end, 2);
+        }
+        dmg::g_nums.clear();
+        coop::g_mates[1].dead = coop::g_mates[2].dead = true;
+        g_phase = Phase::GameOver;
+        g_round = 23;
+        g_kills = 1284;
+        g_money = 6420;
+        g_overAt = now() - 6000;
+        g_overWhy = fr ? "TOUTE L'\xC3\x89QUIPE EST TOMB\xC3\x89" "E" : "THE WHOLE TEAM IS DOWN";
+        shot(out + L"\\page-game-over" + end, 2);
+        coop::g_mates[1].dead = coop::g_mates[2].dead = false;
+    }
+    coop::S.close();
 }
 }  // namespace
 
@@ -379,5 +455,6 @@ int wmain(int argc, wchar_t** argv) {
     dmg::add(z, 1.f, false);
     CHECK(dmg::g_nums.size() == 3);
     std::puts(g_bad ? "degats : DES TESTS ONT ECHOUE" : "degats : TOUT EST BON");
+    if (_wgetenv(L"MT_PAGE")) pageShots(out);
     return g_bad;
 }

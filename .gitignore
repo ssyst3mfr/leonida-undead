@@ -22,3 +22,6 @@ __pycache__/
 # modeles 3D tires de la copie du jeu de l'utilisateur (render.js --models) : jamais commites ni publies
 assets/game-models/
 assets/boite-models/
+# decors des images de la page (tools/readme-images/scene) : fichiers de travail de Blender
+*.blend
+*.blend1

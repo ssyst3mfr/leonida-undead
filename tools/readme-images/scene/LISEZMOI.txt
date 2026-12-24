@@ -1,0 +1,24 @@
+Décors 3D des images de la page GitHub
+======================================
+
+Tout est construit par du code (personnages, palmiers, voitures, immeubles) : aucun modèle importé, rien du jeu.
+Les rendus finaux sont déjà dans ../art en JPG. Ces scripts ne servent qu'à les refaire ou à changer un décor.
+
+Il faut Blender 5.2, et Python avec NumPy et Pillow. Dans ce dossier :
+
+1. Construire les personnages, en 7 parties (chars_0.blend à chars_6.blend) :
+     blender -b -P build.py -- chars_0.blend 0/7
+     ... jusqu'à ...
+     blender -b -P build.py -- chars_6.blend 6/7
+
+2. Rendre une vue avec Cycles (dossier de sortie, largeur, hauteur, échantillons) :
+     blender -b -t 8 -P scene.py -- hero       C:\rendu 2400 1020 48
+     blender -b -t 8 -P scene.py -- squad      C:\rendu 2000 850 48
+     blender -b -t 8 -P scene.py -- street_on  C:\rendu 1920 1080 48
+     blender -b -t 8 -P scene.py -- street_off C:\rendu 1920 1080 48
+
+3. Composer (ciel, lune de sang, brume, braises, halo, étalonnage) :
+     py comp.py hero C:\rendu\hero.npz C:\rendu\hero.png
+
+4. Enregistrer le PNG en JPG (qualité 92) dans ../art, puis refaire les images :
+     py tools\make_readme_images.py
