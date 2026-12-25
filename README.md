@@ -200,7 +200,7 @@ Not tested in game under VISE yet: if something is off, open an issue.
 Close the game, open **PowerShell**, set the first line to the folder that contains `vodka.exe` (for VIctory:
 `$env:LOCALAPPDATA\victory`), then paste the whole block and press Enter. It downloads the latest release and copies
 it into `mods`. On an update, your `ZombieMode.ini` and `zones.txt` are kept. ViceHook is only added if it is missing or
-older than 0.9.1 (the old file is then saved as `ViceHook.dll.bak`).
+older than 0.18.0 (the old file is then saved as `ViceHook.dll.bak`).
 
 ```powershell
 & {
@@ -226,7 +226,7 @@ older than 0.9.1 (the old file is then saved as `ViceHook.dll.bak`).
     $vh = Join-Path (Split-Path $src) "ViceHook (optional - facultatif)\ViceHook.dll"
     $mine = "$dst\ViceHook.dll"
     if (-not (Test-Path $mine)) { Copy-Item $vh $mine }   # no ViceHook yet
-    elseif ((Test-Path $vh) -and [IO.File]::ReadAllText($mine) -notmatch "getHookBuild") {   # older than 0.9.1, such as the copy of Leonida Undead 1.5.0
+    elseif ((Test-Path $vh) -and [IO.File]::ReadAllText($mine) -notmatch "timecycleVarSet") {   # older than 0.18.0, such as the copy of Leonida Undead 1.5.0
         Copy-Item $mine "$mine.bak" -Force
         Copy-Item $vh $mine -Force
     }
@@ -573,7 +573,7 @@ Pas encore testé en jeu sous VISE : si quelque chose cloche, ouvre une issue.
 Ferme le jeu, ouvre **PowerShell**, mets sur la première ligne le dossier qui contient `vodka.exe` (avec VIctory :
 `$env:LOCALAPPDATA\victory`), puis colle tout le bloc et appuie sur Entrée. Il télécharge la dernière release et la
 copie dans `mods`. Lors d'une mise à jour, ton `ZombieMode.ini` et ton `zones.txt` sont gardés. ViceHook
-n'est ajouté que s'il manque ou s'il est plus vieux que la 0.9.1 (l'ancien est alors gardé sous le nom
+n'est ajouté que s'il manque ou s'il est plus vieux que la 0.18.0 (l'ancien est alors gardé sous le nom
 `ViceHook.dll.bak`).
 
 ```powershell
@@ -600,7 +600,7 @@ n'est ajouté que s'il manque ou s'il est plus vieux que la 0.9.1 (l'ancien est 
     $vh = Join-Path (Split-Path $src) "ViceHook (optional - facultatif)\ViceHook.dll"
     $mine = "$dst\ViceHook.dll"
     if (-not (Test-Path $mine)) { Copy-Item $vh $mine }   # pas encore de ViceHook
-    elseif ((Test-Path $vh) -and [IO.File]::ReadAllText($mine) -notmatch "getHookBuild") {   # plus vieux que la 0.9.1, comme la copie de Leonida Undead 1.5.0
+    elseif ((Test-Path $vh) -and [IO.File]::ReadAllText($mine) -notmatch "timecycleVarSet") {   # plus vieux que la 0.18.0, comme la copie de Leonida Undead 1.5.0
         Copy-Item $mine "$mine.bak" -Force
         Copy-Item $vh $mine -Force
     }
