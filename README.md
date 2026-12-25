@@ -151,7 +151,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.6.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v1.7.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist).
@@ -308,6 +308,10 @@ killed what, and everyone's position, health and weapon. Each player keeps their
 power-ups (a **Nuke** hits every zombie for everybody). A player who dies is out until the next round, then comes
 back. The game is over when the whole team is down. In co-op the menu does not pause the game.
 
+Since v1.7.0, remote players and zombies walk to their real position with the game's own animations, and positions are smoothed
+to hide connection hiccups. **Everyone needs v1.7.0 or newer**: it cannot connect to older versions. You do not see the other players aim,
+shoot, jump or crouch yet.
+
 **If your friends cannot connect:**
 
 - The invite code holds the host's public IP and port, nothing else. If the router refuses UPnP, open **UDP 27420** to
@@ -377,6 +381,7 @@ Requires Visual Studio 2022 Build Tools (C++ workload). Run `build.bat`: it buil
 - `build\menutest.exe <folder>` draws the menu and the HUD into PNG files without the game, with the mod's own drawing
   code (copy `assets\ui` to `build\stage\ZombieMode\ui` first). `set MT_W=2560` draws at 2560×1440 and prints the paint time. `set MT_PAGE=1` adds the screens used by the images of this page.
 - `build\introtest.exe` checks the path of the intro camera (no jumps, above the roofs, exact return to the game camera).
+- `build\synctest.exe` compares the old and new co-op sync on simulated connections.
 - `build\nettest.exe` checks the co-op network code on your PC (several players on 127.0.0.1, LAN and VPN addresses).
 
 The mystery box frames are rendered offline by a small signed-distance-field ray marcher (Node.js, multithreaded):
@@ -521,7 +526,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.6.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v1.7.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas).
@@ -691,6 +696,10 @@ quoi, et la position, la vie et l'arme de chacun. Chaque joueur garde son argent
 bonus (une **Nuke** touche tous les zombies pour tout le monde). Un joueur mort est hors jeu jusqu'à la manche suivante,
 puis il revient. La partie est perdue quand toute l'équipe est à terre. En coop, le menu ne met pas le jeu en pause.
 
+Depuis la v1.7.0, les autres joueurs et les zombies marchent vers leur vraie position avec les animations du jeu, et les positions sont
+lissées pour cacher les à-coups de la connexion. **Tout le monde doit avoir la v1.7.0 ou plus récente** : elle ne se connecte pas aux
+anciennes. On ne voit pas encore les autres joueurs viser, tirer, sauter ou s'accroupir.
+
 **Si tes amis n'arrivent pas à se connecter :**
 
 - Le code contient seulement l'IP publique et le port de l'hôte. Si la box refuse l'UPnP, ouvre toi-même le port
@@ -792,7 +801,8 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 |---|---|---|---|
 | [ViceHook](https://github.com/0x000NULL/vicehook) | Ethan Aldrich (0x000NULL) · [`larp-support` branch](https://github.com/ACDevkit/vicehook) by ACDevkit | MIT | Script hook, `.asi` loader, overlay, input. The official 0.31.0 is in the zip, unchanged; versions up to 1.5.0 shipped a modified copy |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | ACDevkit & contributors | MIT | Ped creation, weapon give / removal, weapon table |
-| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | — | The mod menu that inspired the F4 menu; zombie model names; criminal profile lock technique |
+| [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | MIT | Co-op synchronisation (Menyoo Online); the mod menu that inspired the F4 menu; zombie model names; criminal profile lock technique |
+| [LuzLink](https://github.com/acuteflower/luzlink) | acuteflower | MIT | Co-op synchronisation: how remote players and zombies walk |
 | [MinHook](https://github.com/TsudaKageyu/minhook) | Tsuda Kageyu | BSD 2-Clause | Function hooking (inside ViceHook) |
 | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) NativeDB | modpapi & contributors | CC BY 4.0 | GTA VI native names and ids |
 | [SixNG](https://github.com/holdmysocks/SixNG) | holdmysocks | GPL-3.0 | Extracts the weapon models from your own game for `outils\vrais-modeles.bat` (downloaded on your PC, not shipped) |

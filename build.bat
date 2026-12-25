@@ -20,6 +20,9 @@ cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\nettest.exe tools\nettest.cpp s
 echo === rulestest.exe (test des regles d'apparition hors du jeu) ===
 cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\rulestest.exe tools\rulestest.cpp || exit /b 1
 
+echo === synctest.exe (test de la synchro de la coop hors du jeu) ===
+cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\synctest.exe tools\synctest.cpp || exit /b 1
+
 echo === introtest.exe (test de la camera d'introduction hors du jeu) ===
 cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\introtest.exe tools\introtest.cpp || exit /b 1
 

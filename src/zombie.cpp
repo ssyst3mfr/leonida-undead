@@ -41,6 +41,7 @@
 #include "main.h"
 #include "nativecaller.h"
 #include "net.h"
+#include "sync.h"
 #include "rules.h"
 #include "intro.h"
 
@@ -177,6 +178,11 @@ constexpr uint64_t GET_CURRENT_PED_WEAPON = 0x465FE2ABC5781BB4ull;
 constexpr uint64_t SET_ENTITY_INVINCIBLE = 0x3BD903475A3C78C9ull;          // (entite, bool)
 constexpr uint64_t SET_ENTITY_COORDS_NO_OFFSET = 0x53E25C7ADC65CCAEull;    // (entite, v3, bool, bool, bool, float)
 constexpr uint64_t SET_ENTITY_VELOCITY = 0x91692E90E3664484ull;            // (entite, v3)
+// Coop : faire marcher un corps pour de vrai (methode et parametres de LuzLink, essayes en jeu par son auteur)
+constexpr uint64_t TASK_GO_TO_COORD_ANY_MEANS = 0x8705C177A43BB734ull;     // (entite, v3, allure, entite, bool, uint, float)
+constexpr uint64_t TASK_STAND_STILL = 0x126CE6A66E641EC1ull;               // (entite, ms)
+constexpr uint64_t SET_PED_DESIRED_MOVE_BLEND_RATIO = 0x8E96ED3AE167D537ull;  // (entite, allure 0 a 3)
+constexpr uint64_t SET_PED_DESIRED_HEADING = 0xD557018F55A58131ull;        // (entite, radians)
 constexpr uint64_t SET_ENTITY_COLLISION = 0xF6BAC47309907DF6ull;           // (entite, bool, bool, bool)
 constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED = 0x46F179E0F2F92ADDull;      // (entite, bool)
 // Alliances (groupe = joaat de son nom) et chemins a pied : arguments lus dans le jeu et dans ses scripts
@@ -273,6 +279,7 @@ std::string fmt(const char* f, ...) {
 }
 
 uint64_t now() { return GetTickCount64(); }
+double nowMs();  // horloge fine (plus bas)
 
 // Message du mod, en bas au centre (remplace les notifications de ViceHook).
 std::string g_msg;
@@ -298,7 +305,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.6.0";
+constexpr const char* kVersion = "1.7.0";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -1135,9 +1142,10 @@ struct Zombie {
     uint16_t zid = 0;
     bool copy = false;
     int target = 0, burnBy = -1;     // joueur vise ; qui a lance la nuke
-    Vector3 net, netVel, lastPos;    // copie : derniere position recue, vitesse ; original : position precedente
-    float netHead = 0.f;
-    uint64_t netAt = 0, lastPosAt = 0;
+    sync::Track track;               // copie : positions recues
+    sync::Follow follow;             // copie : sa marche vers la position a montrer
+    Vector3 netVel, lastPos;         // original : vitesse et position au dernier envoi
+    double lastPosAt = 0;
 };
 std::vector<Zombie> g_z;
 bool g_paused = false;   // menu F4 ou boite mystere ouverts pendant une partie : zombies figes
@@ -1309,7 +1317,10 @@ struct Mate {
     int hp = 100;
     bool dead = false;
     uint32_t weapon = 0;
-    uint64_t at = 0;
+    uint32_t stamp = 0;    // heure de ce joueur (son PC) a cette position ; l'hote la relaie telle quelle
+    sync::Clock clock;
+    sync::Track track;
+    sync::Follow follow;
     Ped puppet;  // son corps dans ce monde
     int blip = 0;
     uint32_t shownWeapon = 0;
@@ -2028,7 +2039,7 @@ void spawnZombie() {
     z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
     setupZombie(z, p);
     z.lastPos = pos;
-    z.lastPosAt = now();
+    z.lastPosAt = nowMs();
     static uint16_t nextZid = 0;
     if (++nextZid == 0) ++nextZid;
     z.zid = nextZid;
@@ -4807,13 +4818,15 @@ enum Msg : uint8_t { M_LOBBY = 1, M_START, M_PHASE, M_ZSPAWN, M_ZDEAD, M_ZGONE, 
 enum StateMsg : uint8_t { S_PLAYER = 1, S_WORLD = 2 };
 constexpr uint64_t kLeadKey[2] = {0x6B13B6B43F959856ull /* player_story000_00 : Lucia */,
                                   0xFBF1DAE41545B75Dull /* player_story000_01 : Jason */};
-constexpr uint64_t kStateEvery = 66;  // 15 par seconde
+constexpr double kStateEvery = 1000.0 / 30.0;  // 30 par seconde
 
 std::vector<std::vector<uint8_t>> g_pending;  // invite : phases recues pendant sa preparation
 std::vector<uint16_t> g_deadEarly;            // invite : zombies morts avant que leur copie existe
-uint64_t g_lastState = 0, g_lobbyAt = 0, g_allDownSince = 0;
+uint64_t g_lobbyAt = 0, g_allDownSince = 0;
+double g_nextState = 0;
+sync::Clock g_hostClock;  // invite : l'heure de l'hote, pour les zombies
 Vector3 g_myLast;
-uint64_t g_myLastAt = 0;
+double g_myLastAt = 0;
 Vector3 g_myVel;
 bool g_reviveDue = false, g_upnpSeen = false;
 int g_cash = 0;  // hote : prime de la manche finie, envoyee avec la phase suivante
@@ -4855,6 +4868,14 @@ void deletePuppet(Mate& m) {
     m.puppet = Ped{};
     m.shownWeapon = 0;
     m.hidden = false;
+}
+
+// Nouvelle partie : oublier les positions et les horloges de la precedente.
+void freshStart() {
+    g_hostClock = {};
+    g_myLastAt = 0;
+    g_nextState = 0;
+    for (Mate& m : g_mates) m.clock = {}, m.track.clear(), m.follow.clear(), m.stamp = 0, m.fresh = false, m.dead = false;
 }
 
 void clearMates() {
@@ -4980,7 +5001,7 @@ void startGame() {
         g_game = true;
         g_cash = 0;
         g_allDownSince = 0;
-        for (Mate& m : g_mates) m.fresh = false, m.dead = false;
+        freshStart();
         sendLobby();
         logf("coop : partie lancee pour %d joueurs, zone %s", S.count(), z.name.c_str());
     }
@@ -5012,6 +5033,7 @@ void endGame() {
     g_reviveDue = false;
     g_pending.clear();
     g_deadEarly.clear();
+    freshStart();
     for (Mate& m : g_mates) {
         deletePuppet(m);
         m.fresh = false;
@@ -5161,9 +5183,7 @@ void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos
         vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 43, TRUE);
         vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
         z.blip = addZombieBlip(p);
-        z.born = z.lastNear = z.netAt = now();
-        z.net = pos;
-        z.netHead = heading;
+        z.born = z.lastNear = now();
         z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
         if (Zombie* old = byZid(zid)) {  // deja la (message en double) : garder une seule copie
             deleteEntity(z.ped);
@@ -5227,22 +5247,58 @@ void hostNuke(int slot) {
     logf("coop : nuke de %s, %d ennemis en feu", nameOf(slot).c_str(), n);
 }
 
-// Pousse un PNJ vers une position recue : vitesse recue + rattrapage, teleporte s'il est trop loin.
-void drive(const Ped& p, Vector3 pos, Vector3 vel, float heading, uint64_t at, float snap) {
-    const float age = std::min(0.35f, float(now() - at) / 1000.f);
-    const Vector3 want{pos.x + vel.x * age, pos.y + vel.y * age, pos.z + vel.z * age};
+// ---- mouvement des corps (sync.h) ----
+struct Stats {  // pour ZombieMode.log : de quoi juger la synchro apres une partie
+    int frames = 0, snaps = 0, slides = 0, orders = 0;
+    float sum = 0.f, worst = 0.f;
+    uint64_t at = 0;
+} g_stats;
+
+sync::V3 sv(const Vector3& v) { return {v.x, v.y, v.z}; }
+Vector3 gv(const sync::V3& v) { return Vector3{v.x, v.y, v.z}; }
+uint32_t stampNow() { return uint32_t(uint64_t(nowMs())); }
+
+// Un corps suit ses positions recues : il marche vers la position a montrer, avec les animations du jeu.
+void follow(const Ped& p, sync::Track& track, sync::Follow& f, uint32_t delay, float baseRate) {
+    const uint32_t t = stampNow();
+    sync::Pose want;
+    if (!track.sample(t, delay, &want)) return;
     const Vector3 cur = coords(p);
-    const Vector3 miss{want.x - cur.x, want.y - cur.y, want.z - cur.z};
-    if (std::sqrt(miss.x * miss.x + miss.y * miss.y) > snap || std::fabs(miss.z) > 4.f) {
-        vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, p, want, FALSE, FALSE, FALSE, -1.f);
-    } else {
-        Vector3 v{vel.x + miss.x * 3.f, vel.y + miss.y * 3.f, vel.z};
-        const float sp = std::sqrt(v.x * v.x + v.y * v.y);
-        if (sp > 11.f) v.x *= 11.f / sp, v.y *= 11.f / sp;
-        if (now() - at > 3000) v = Vector3{};  // plus de nouvelles : sur place
-        vh::invoke<void>(id::SET_ENTITY_VELOCITY, p, v);
+    const sync::Order o = f.step(want, sv(cur), vh::invoke<float>(id::GET_ENTITY_HEADING, p), t);
+    const float off = sync::len(want.pos - sv(cur));
+    ++g_stats.frames, g_stats.sum += off, g_stats.worst = std::max(g_stats.worst, off);
+    g_stats.snaps += o.snap, g_stats.slides += o.slide, g_stats.orders += o.go;
+    if (o.snap) {
+        vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, p, gv(o.pos), FALSE, FALSE, FALSE, -1.f);
+        vh::invoke<void>(id::SET_ENTITY_HEADING, p, o.heading);
+        vh::invoke<void>(id::SET_ENTITY_VELOCITY, p, gv(o.vel));
+        return;
     }
-    vh::invoke<void>(id::SET_ENTITY_HEADING, p, heading);
+    if (o.slide) vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, p, gv(o.pos), TRUE, TRUE, FALSE, -1.f);
+    if (o.push) vh::invoke<void>(id::SET_ENTITY_VELOCITY, p, gv(o.vel));
+    if (o.go) vh::invoke<void>(id::TASK_GO_TO_COORD_ANY_MEANS, p, gv(o.goal), o.pace, Entity{}, FALSE, 0u, 0.f);
+    if (o.stand) vh::invoke<void>(id::TASK_STAND_STILL, p, 500);
+    vh::invoke<void>(id::SET_PED_DESIRED_MOVE_BLEND_RATIO, p, o.gait);
+    vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, p, baseRate * o.rate);
+    vh::invoke<void>(id::SET_PED_DESIRED_HEADING, p, o.face);
+    if (o.turn) vh::invoke<void>(id::SET_ENTITY_HEADING, p, o.heading);
+}
+
+void logStats(uint64_t t) {
+    if (!g_stats.at) g_stats.at = t;
+    if (t - g_stats.at < 10000) return;
+    if (g_stats.frames) {
+        const sync::Clock* c = &g_hostClock;
+        if (isHost())
+            for (const Mate& m : g_mates)
+                if (m.used && m.fresh) c = &m.clock;
+        logf("coop synchro : ecart moyen %.2f m, max %.1f m, %d teleportations, %d glissades, %d ordres de marche, %d images ; "
+             "retard %u ms, irregularite %.0f ms, un etat toutes les %.0f ms",
+             g_stats.sum / float(g_stats.frames), g_stats.worst, g_stats.snaps, g_stats.slides, g_stats.orders, g_stats.frames,
+             c->delay(), c->jitter(), c->every());
+    }
+    g_stats = {};
+    g_stats.at = t;
 }
 
 void updateCopies() {
@@ -5255,21 +5311,22 @@ void updateCopies() {
         if (!z.copy || z.dead || !exists(z.ped) || z.frozen) continue;
         const Vector3 zp = coords(z.ped);
         const float d = dist(zp, c);
-        const bool attack = alive && z.target == mySlot() && d < 6.f && gameCombat(z.species);
+        // Au corps a corps, la copie se bat elle-meme ; deux distances, pour ne pas changer d'avis a chaque image.
+        const bool lost = !z.track.empty() && sync::len(z.track.newest().pos - sv(zp)) > 6.f;
+        const bool attack = alive && z.target == mySlot() && d < (z.engaged ? 6.f : 3.5f) && !lost && gameCombat(z.species);
         if (attack) {  // l'hote dit qu'il nous vise et il est la : la copie attaque elle-meme
             if (!z.engaged || t >= z.nextTask) {
                 vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, p, 0u, 0, 0, 0);
                 z.engaged = true;
                 z.nextTask = t + 2500;
             }
-            const Vector3 m{z.net.x - zp.x, z.net.y - zp.y, 0.f};
-            if (std::sqrt(m.x * m.x + m.y * m.y) > 9.f) vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, z.ped, z.net, FALSE, FALSE, FALSE, -1.f);
         } else {
             if (z.engaged) {
                 vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
                 z.engaged = false;
+                z.follow.clear();
             }
-            drive(z.ped, z.net, z.netVel, z.netHead, z.netAt, 5.f);
+            follow(z.ped, z.track, z.follow, g_hostClock.delay(), z.species >= 0 ? g_species[z.species].speed : 1.f);
         }
         if (z.species >= 0 && alive && d < biteRange(z.species) && t >= z.nextBite) {
             const int dmg = biteDamage(z.species, maxHealth(p));
@@ -5347,6 +5404,7 @@ void spawnPuppet(int slot) {
         vh::invoke<void>(id::SET_PED_CAN_RAGDOLL, p, FALSE);
         vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
         m.puppet = p;
+        m.follow.clear();
         m.blip = addMateBlip(p);
         m.shownWeapon = 0;
         logf("coop : corps de %s cree (%s)", m.name.c_str(), m.lead ? "Jason" : "Lucia");
@@ -5370,8 +5428,11 @@ void updatePuppets() {
             m.hidden = m.dead;
             vh::invoke<void>(id::SET_ENTITY_VISIBLE, m.puppet, m.dead ? FALSE : TRUE);
             vh::invoke<void>(id::SET_ENTITY_COLLISION, m.puppet, m.dead ? FALSE : TRUE, FALSE, FALSE);
+            vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, m.puppet, m.pos, FALSE, FALSE, FALSE, -1.f);
+            m.follow.clear();
         }
-        drive(m.puppet, m.pos, m.vel, m.heading, m.at, 6.f);
+        if (m.dead) vh::invoke<void>(id::SET_ENTITY_VELOCITY, m.puppet, Vector3{});  // cache, sans collision : ne pas tomber
+        else follow(m.puppet, m.track, m.follow, m.clock.delay(), 1.f);
         if (m.weapon && m.weapon != m.shownWeapon && !m.dead) {
             m.shownWeapon = m.weapon;
             const Ped p = m.puppet;
@@ -5383,14 +5444,24 @@ void updatePuppets() {
     }
 }
 
-// ---- etats (15 par seconde) ----
-void sendStates(uint64_t t) {
+// ---- etats (30 par seconde) ----
+// Chaque joueur date ses positions avec sa propre horloge ; l'hote relaie celles des invites avec leur date d'origine.
+void writePlayer(net::Writer& w, int slot, uint32_t stamp, Vector3 pos, Vector3 vel, float head, int hp, bool dead, uint32_t weapon) {
+    w.u8(uint8_t(slot)).u32(stamp).f32(pos.x).f32(pos.y).f32(pos.z);
+    for (float v : {vel.x, vel.y, vel.z}) w.u16(uint16_t(sync::packVel(v)));
+    w.u16(sync::packAngle(head)).u8(uint8_t(hp)).u8(dead ? 1 : 0).u32(weapon);
+}
+
+void sendStates() {
     const Ped p = me();
     if (!exists(p)) return;
+    const double t = nowMs();
+    const uint32_t stamp = stampNow();
     const Vector3 c = coords(p);
-    if (g_myLastAt && t > g_myLastAt) {
+    if (g_myLastAt > 0 && t > g_myLastAt) {
         const float dt = float(t - g_myLastAt) / 1000.f;
         g_myVel = Vector3{(c.x - g_myLast.x) / dt, (c.y - g_myLast.y) / dt, (c.z - g_myLast.z) / dt};
+        if (dist(c, g_myLast) > 20.f * dt + 2.f) g_myVel = Vector3{};  // teleporte, pas couru
     }
     g_myLast = c;
     g_myLastAt = t;
@@ -5399,13 +5470,10 @@ void sendStates(uint64_t t) {
     const bool dead = g_down || isDead(p);
     alignas(16) uint64_t cur[2] = {};
     const uint32_t weapon = vh::invoke<bool>(id::GET_CURRENT_PED_WEAPON, p, reinterpret_cast<uint64_t>(cur), 0, FALSE) ? uint32_t(cur[0]) : 0;
-    auto player = [&](net::Writer& w, int slot, Vector3 pos, Vector3 vel, float head, int hpv, bool dd, uint32_t wp) {
-        w.u8(uint8_t(slot)).f32(pos.x).f32(pos.y).f32(pos.z).f32(head).f32(vel.x).f32(vel.y).f32(vel.z).u8(uint8_t(hpv)).u8(dd ? 1 : 0).u32(wp);
-    };
     net::Writer w;
     if (isGuest()) {
         w.u8(S_PLAYER);
-        player(w, mySlot(), c, g_myVel, h, hp, dead, weapon);
+        writePlayer(w, mySlot(), stamp, c, g_myVel, h, hp, dead, weapon);
         S.sendState(0, w.b);
         return;
     }
@@ -5413,66 +5481,87 @@ void sendStates(uint64_t t) {
     int n = 1;
     for (int i = 1; i < net::kMaxPlayers; ++i) n += g_mates[i].used && g_mates[i].fresh;
     w.u8(uint8_t(n));
-    player(w, 0, c, g_myVel, h, hp, dead, weapon);
+    writePlayer(w, 0, stamp, c, g_myVel, h, hp, dead, weapon);
     for (int i = 1; i < net::kMaxPlayers; ++i) {
         const Mate& m = g_mates[i];
-        if (m.used && m.fresh) player(w, i, m.pos, m.vel, m.heading, m.hp, m.dead, m.weapon);
+        if (m.used && m.fresh) writePlayer(w, i, m.stamp, m.pos, m.vel, m.heading, m.hp, m.dead, m.weapon);
     }
+    // Zombies : 13 octets chacun, positions autour de l'hote (joueur 0)
     const size_t countAt = w.b.size();
     w.u8(0);
     int nz = 0;
     for (Zombie& z : g_z) {
-        if (z.dead || z.copy || !exists(z.ped) || nz >= 30) continue;
+        if (z.dead || z.copy || !exists(z.ped) || nz >= 40) continue;
         const Vector3 zp = coords(z.ped);
-        if (z.lastPosAt && t > z.lastPosAt) {
+        if (z.lastPosAt > 0 && t > z.lastPosAt) {
             const float dt = float(t - z.lastPosAt) / 1000.f;
             z.netVel = Vector3{(zp.x - z.lastPos.x) / dt, (zp.y - z.lastPos.y) / dt, 0.f};
+            if (dist(zp, z.lastPos) > 20.f * dt + 2.f) z.netVel = Vector3{};
         }
         z.lastPos = zp;
         z.lastPosAt = t;
-        w.u16(z.zid).f32(zp.x).f32(zp.y).f32(zp.z).f32(vh::invoke<float>(id::GET_ENTITY_HEADING, z.ped)).f32(z.netVel.x).f32(z.netVel.y).u8(uint8_t(z.target));
+        w.u16(z.zid).u16(uint16_t(sync::packPos(zp.x, c.x))).u16(uint16_t(sync::packPos(zp.y, c.y))).u16(uint16_t(sync::packPos(zp.z, c.z)));
+        w.u16(sync::packAngle(vh::invoke<float>(id::GET_ENTITY_HEADING, z.ped)));
+        w.u8(uint8_t(int8_t(std::clamp(z.netVel.x * 10.f, -127.f, 127.f)))).u8(uint8_t(int8_t(std::clamp(z.netVel.y * 10.f, -127.f, 127.f))));
+        w.u8(uint8_t(z.target));
         ++nz;
     }
     w.b[countAt] = uint8_t(nz);
     S.sendState(-1, w.b);
 }
 
-void readPlayer(net::Reader& r, uint64_t t) {
+// Lit un joueur ; rend sa date et sa position (celles de l'hote servent aux zombies).
+bool readPlayer(net::Reader& r, uint32_t* stampOut, Vector3* posOut) {
     const int slot = r.u8();
+    const uint32_t stamp = r.u32();
     Vector3 pos, vel;
     pos.x = r.f32(), pos.y = r.f32(), pos.z = r.f32();
-    const float h = r.f32();
-    vel.x = r.f32(), vel.y = r.f32(), vel.z = r.f32();
+    vel.x = sync::unpackVel(int16_t(r.u16())), vel.y = sync::unpackVel(int16_t(r.u16())), vel.z = sync::unpackVel(int16_t(r.u16()));
+    const float h = sync::unpackAngle(r.u16());
     const int hp = r.u8();
     const bool dead = r.u8() != 0;
     const uint32_t weapon = r.u32();
-    if (r.bad || slot >= net::kMaxPlayers || slot == mySlot()) return;
+    if (r.bad || slot >= net::kMaxPlayers || !sync::finite(sv(pos))) return false;
+    if (slot == 0) *stampOut = stamp, *posOut = pos;
+    if (slot == mySlot()) return true;
     Mate& m = g_mates[slot];
-    if (!m.used) return;
-    m.pos = pos, m.vel = vel, m.heading = h, m.hp = hp, m.dead = dead, m.weapon = weapon, m.at = t, m.fresh = true;
+    if (!m.used) return true;
+    if (m.fresh && sync::diff(stamp, m.stamp) <= 0 && sync::diff(stamp, m.stamp) > -5000) return true;  // deja vu, ou en retard
+    m.track.push({m.clock.receive(stamp, stampNow()), sv(pos), sv(vel), h});
+    m.stamp = stamp;
+    m.pos = pos, m.vel = vel, m.heading = h, m.hp = hp, m.dead = dead, m.weapon = weapon, m.fresh = true;
+    return true;
 }
 
-void onState(int from, const std::vector<uint8_t>& d, uint64_t t) {
+void onState(int from, const std::vector<uint8_t>& d) {
     net::Reader r(d);
     const uint8_t type = r.u8();
+    uint32_t stamp = 0;
+    Vector3 origin;
     if (type == S_PLAYER && isHost() && g_game) {
-        if (d.size() > 1 && d[1] == from) readPlayer(r, t);
+        if (d.size() > 1 && d[1] == from) readPlayer(r, &stamp, &origin);
         return;
     }
     if (type != S_WORLD || !isGuest() || !g_game) return;
     const int left = r.u16();
     const int np = r.u8();
-    for (int k = 0; k < np && !r.bad; ++k) readPlayer(r, t);
+    for (int k = 0; k < np; ++k)
+        if (!readPlayer(r, &stamp, &origin)) return;
+    const uint32_t at = g_hostClock.receive(stamp, stampNow());
     const int nz = r.u8();
     for (int k = 0; k < nz && !r.bad; ++k) {
         const uint16_t zid = r.u16();
-        Vector3 pos, vel;
-        pos.x = r.f32(), pos.y = r.f32(), pos.z = r.f32();
-        const float h = r.f32();
-        vel.x = r.f32(), vel.y = r.f32();
+        sync::Pose q;
+        q.ms = at;
+        q.pos.x = sync::unpackPos(int16_t(r.u16()), origin.x);
+        q.pos.y = sync::unpackPos(int16_t(r.u16()), origin.y);
+        q.pos.z = sync::unpackPos(int16_t(r.u16()), origin.z);
+        q.heading = sync::unpackAngle(r.u16());
+        q.vel.x = float(int8_t(r.u8())) / 10.f;
+        q.vel.y = float(int8_t(r.u8())) / 10.f;
         const int target = r.u8();
         if (r.bad) break;
-        if (Zombie* z = byZid(zid)) z->net = pos, z->netVel = vel, z->netHead = h, z->netAt = t, z->target = target;
+        if (Zombie* z = byZid(zid)) z->track.push(q), z->target = target;
     }
     if (g_phase == Phase::Wave) g_toSpawn = std::max(0, left - aliveCount());
 }
@@ -5538,7 +5627,7 @@ void onData(int from, const std::vector<uint8_t>& d) {
         g_game = true;
         g_pending.clear();
         g_deadEarly.clear();
-        for (Mate& m : g_mates) m.fresh = false, m.dead = false;
+        freshStart();
         g_menuOpen = false;
         logf("coop : l'hote lance la partie (zone %s)", z.name.c_str());
         startMode(idx);
@@ -5657,7 +5746,7 @@ void onEvent(net::Event& e, uint64_t t) {
         status(T("Connexion perdue avec l'h\xC3\xB4te.", "Lost the connection to the host."));
         break;
     case net::Event::Data: onData(e.from, e.data); break;
-    case net::Event::State: onState(e.from, e.data, t); break;
+    case net::Event::State: onState(e.from, e.data); break;
     }
 }
 
@@ -5685,12 +5774,13 @@ void update(uint64_t t) {
     for (net::Event& e : S.take()) onEvent(e, t);
     if (S.role() == net::Session::Role::Off) return;
     if (isHost() && t - g_lobbyAt > 3000) sendLobby();
-    if (inGame() && running() && t - g_lastState >= kStateEvery) {
-        g_lastState = t;
-        sendStates(t);
+    if (const double fine = nowMs(); inGame() && running() && fine >= g_nextState) {
+        g_nextState = std::max(g_nextState + kStateEvery, fine - kStateEvery);  // cadence reguliere, quel que soit le nombre d'images
+        sendStates();
     }
     if (inGame() && running()) {
         updatePuppets();
+        logStats(t);
         // De retour a la manche suivante
         const Ped p = me();
         if (g_down && g_reviveDue && playing() && exists(p) && !isDead(p) && !g_loading) {

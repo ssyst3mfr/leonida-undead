@@ -56,7 +56,7 @@ TOUCHES
   Entree, Espace, Echap ou B passent la camera de debut de partie.
 
 COOP (jusqu'a 4 joueurs, pair a pair, sans serveur ni service tiers)
-  Tout le monde devrait avoir la v1.6.0.
+  Tout le monde doit avoir la v1.7.0 (elle ne se connecte pas aux anciennes versions).
   Hote   : F4 > Parametres du lobby > Creer une partie. Envoie le code d'invitation a tes amis
            (Entree sur un code le copie). Choisis la carte, puis Lancer.
   Invite : F4 > Parametres du lobby > Rejoindre une partie, colle le code (Ctrl+V), Entree.

@@ -4,13 +4,17 @@ Leonida Undead, Copyright (c) 2026 ssyst3mfr and contributors, is distributed un
 Versions up to v1.6.0 were released under MIT; that text and notice stay in `third_party/LICENSE-LeonidaUndead-MIT`.
 Source code: https://github.com/ssyst3mfr/leonida-undead
 
+Sound files in the release zip that are not made by the `tools/make_*sounds*.py` scripts (zombie voices, power-up voices, first-round
+music) are not part of this repository and are not covered by the GPL licence of the mod.
+
 It ships or uses the following, each under its own licence.
 
 The release zip also has the official, unchanged `ViceHook.dll` 0.31.0 in `ViceHook (optional - facultatif)`, with its own
 `LICENSE` and `NOTICE.md` next to it (MIT; `NOTICE.md` has MinHook's BSD licence in full).
 
 In the release zip, the licence texts of everything compiled into the mod are in the `licenses/` folder: ViceHook's SDK
-(`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), Kerosene (`Kerosene-LICENSE.txt`) and the GTA VI NativeDB
+(`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), Kerosene (`Kerosene-LICENSE.txt`), Menyoo DX12 (`MenyooDX12-LICENSE.txt`),
+LuzLink (`LuzLink-LICENSE.txt`) and the GTA VI NativeDB
 (`NativeDB-LICENSE.txt`).
 
 | What | Author / source | Licence | Used for |
@@ -19,7 +23,8 @@ In the release zip, the licence texts of everything compiled into the mod are in
 | **Kerosene** | [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) | MIT — `third_party/LICENSE-Kerosene` | Ped creation sequence, weapon give / removal method, weapon table (`src/weapons_table.inc`). |
 | **MinHook** | Tsuda Kageyu, [TsudaKageyu/minhook](https://github.com/TsudaKageyu/minhook) | BSD 2-Clause — `third_party/minhook/LICENSE.txt` | Function hooks inside ViceHook. |
 | **GTA VI NativeDB** | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) | CC BY 4.0 | Native names and ids (through ViceHook's `natives.h`). |
-| **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | see its repository | Mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock, which the mode uses so zombie kills do not change it. No code copied. |
+| **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | MIT — `third_party/LICENSE-MenyooDX12` | Co-op synchronisation since 1.7.0 (`src/sync.h`): sender clock, adaptive playout delay, snapshot buffer and curve, ported to C++ from Menyoo Online's `sync_math.rs`. Also: mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock. |
+| **LuzLink** | acuteflower ([acuteflower/luzlink](https://github.com/acuteflower/luzlink)) | MIT — `third_party/LICENSE-LuzLink` | Co-op synchronisation since 1.7.0 (`src/sync.h`, `src/zombie.cpp`): distance correction and walking a remote body with the game's own movement task. Ideas for the invite code, UPnP and the two kinds of messages (`src/net.h`). |
 
 ## The ViceHook copy shipped up to v1.5.0
 

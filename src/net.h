@@ -22,7 +22,7 @@ namespace net {
 
 constexpr int kMaxPlayers = 4;
 constexpr uint16_t kDefaultPort = 27420;
-constexpr uint32_t kProtocol = 1;  // deux versions differentes se refusent
+constexpr uint32_t kProtocol = 2;  // deux versions differentes se refusent
 
 // Adresse IPv4 : ip au format a.b.c.d = a<<24|b<<16|c<<8|d.
 std::string ipText(uint32_t ip);

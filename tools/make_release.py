@@ -138,7 +138,8 @@ def main():
     os.makedirs(lic)
     for src, dst_name in (('third_party/LICENSE-LeonidaUndead-MIT', 'LeonidaUndead-before-1.7.0-MIT.txt'),
                      ('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
-                     ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'),
+                     ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'), ('third_party/LICENSE-MenyooDX12', 'MenyooDX12-LICENSE.txt'),
+                     ('third_party/LICENSE-LuzLink', 'LuzLink-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
     zp = os.path.join(out, name + '.zip')
