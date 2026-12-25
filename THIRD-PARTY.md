@@ -1,6 +1,10 @@
 # Third-party material / Code et données de tiers
 
-Leonida Undead's own code is MIT (see `LICENSE`). It ships or uses the following, each under its own licence.
+Leonida Undead, Copyright (c) 2026 ssyst3mfr and contributors, is distributed under GPL-3.0-only (see `LICENSE`).
+Versions up to v1.6.0 were released under MIT; that text and notice stay in `third_party/LICENSE-LeonidaUndead-MIT`.
+Source code: https://github.com/ssyst3mfr/leonida-undead
+
+It ships or uses the following, each under its own licence.
 
 The release zip also has the official, unchanged `ViceHook.dll` 0.31.0 in `ViceHook (optional - facultatif)`, with its own
 `LICENSE` and `NOTICE.md` next to it (MIT; `NOTICE.md` has MinHook's BSD licence in full).

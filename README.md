@@ -6,7 +6,7 @@
   <a href="https://github.com/ssyst3mfr/leonida-undead/releases/latest"><img src="https://img.shields.io/github/v/release/ssyst3mfr/leonida-undead?color=b0141c&label=release" alt="Release"></a>
   <img src="https://img.shields.io/badge/GTA%20VI-story%20mode%20%C2%B7%20offline-1a1a1a" alt="GTA VI story mode, offline">
   <img src="https://img.shields.io/badge/runtime-VODKA%20%2B%20ViceHook-2b2b2b" alt="VODKA + ViceHook">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-30363d" alt="MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-30363d" alt="GPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -815,6 +815,11 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 - Synthesised sounds: Schroeder reverberator (M. R. Schroeder, 1962), band-pass filter from Robert Bristow-Johnson's *Audio EQ Cookbook*.
 - Microsoft Direct2D, DirectWrite, WIC, XAudio2, X3DAudio, Media Foundation · Node.js · Python, NumPy, Pillow.
 - Fonts: Bahnschrift, Georgia, Impact, Segoe UI, Ink Free (Windows system fonts, not redistributed).
+
+Licence: [GPL-3.0](LICENSE). You can share and modify the mod, but a published modified version must stay under GPL-3.0, give
+its full source code, keep the copyright notices and say that it was changed. Versions up to v1.6.0 were released under MIT. /
+Licence : [GPL-3.0](LICENSE). Tu peux partager et modifier le mod, mais une version modifiée publiée doit rester en GPL-3.0,
+donner tout son code source, garder les mentions de copyright et dire qu'elle a été modifiée. Jusqu'à la v1.6.0, le mod était sous MIT.
 
 Full licences and notices: [THIRD-PARTY.md](THIRD-PARTY.md).
 

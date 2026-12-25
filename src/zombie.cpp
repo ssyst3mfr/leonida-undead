@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 ssyst3mfr and contributors (Leonida Undead)
+//
 // ZombieMode.asi - mode survie zombie par vagues pour GTA VI (hors ligne), sur ViceHook.
 //
 // Menu (F4 par defaut) : lancer / arreter le mode, boutique. Pendant le mode :

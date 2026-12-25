@@ -136,7 +136,8 @@ def main():
     # MIT et BSD demandent que leur texte accompagne chaque copie, zip compris (issue #5)
     lic = os.path.join(stage, 'licenses')
     os.makedirs(lic)
-    for src, dst_name in (('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
+    for src, dst_name in (('third_party/LICENSE-LeonidaUndead-MIT', 'LeonidaUndead-before-1.7.0-MIT.txt'),
+                     ('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
                      ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
