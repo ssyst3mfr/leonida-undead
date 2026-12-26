@@ -14,6 +14,10 @@
 </p>
 
 <p align="center">
+  <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
+</p>
+
+<p align="center">
   <b><a href="#english">English</a></b> &nbsp;·&nbsp; <b><a href="#français">Français</a></b> &nbsp;·&nbsp; <a href="#credits--crédits">Credits / Crédits</a>
 </p>
 
@@ -437,6 +441,10 @@ them, for example `py tools\make_readme_images.py banner hud`.
   <a href="https://github.com/ssyst3mfr/leonida-undead/releases/latest" title="Télécharger la dernière version"><img src="docs/images/button-download-fr.png" alt="Télécharger la dernière version" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Clique sur Star en haut à droite de la page"><img src="docs/images/button-star-fr.png" alt="Mets une étoile sur GitHub" width="49%"></a>
 </p>
 
+<p align="center">
+  <a href="https://ko-fi.com/ssyst3m" title="Tu veux me soutenir ? Paie-moi un café"><img src="docs/images/button-support-fr.png" alt="Tu veux me soutenir ? Paie-moi un café" width="49%"></a>
+</p>
+
 **Leonida Undead** transforme le mode histoire de GTA VI en jeu de survie : la nuit tombe, la police disparaît, les
 rues se vident, et des vagues de morts-vivants sans fin se referment sur toi dans une zone à tenir. Chaque zombie
 tué rapporte de l'argent. Dépense-le à la boutique, tente ta chance à la boîte mystère maudite, et tiens le plus
@@ -842,6 +850,10 @@ Mod fait par un fan, non commercial, pour le mode histoire (solo ou coop pair à
 
 <p align="center">
   <a href="https://github.com/ssyst3mfr/leonida-undead" title="Click Star at the top right of the page"><img src="docs/images/button-star-en.png" alt="Leave a star on GitHub" width="49%"></a> <a href="https://github.com/ssyst3mfr/leonida-undead" title="Clique sur Star en haut à droite de la page"><img src="docs/images/button-star-fr.png" alt="Mets une étoile sur GitHub" width="49%"></a>
+</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
 </p>
 
 <p align="center"><sub>GTA6-Mods.io: gta6mods-86d55465f46f</sub></p>

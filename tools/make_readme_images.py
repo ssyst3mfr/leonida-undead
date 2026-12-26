@@ -41,6 +41,7 @@ JOBS = [
     ('logo', 'logo', 256, 256, 'png', 'en', None),
     ('download', 'button-download', 1000, 250, 'button', 'en fr', None),
     ('star', 'button-star', 1000, 250, 'button', 'en fr', None),
+    ('support', 'button-support', 1000, 250, 'button', 'en fr', None),
 ]
 
 # ---------------------------------------------------------------------------------------------- boite mystere
