@@ -17,6 +17,8 @@
 // natives : NativeDB de ScriptHook VI (CC BY 4.0) via ViceHook ; recherche d'entites par item set : doc VISE.
 // Voir THIRD-PARTY.txt.
 #include <windows.h>
+#include <objbase.h>
+#include <shellapi.h>
 #include <share.h>
 #include <intrin.h>
 #include <mmsystem.h>
@@ -305,7 +307,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.7.0";
+constexpr const char* kVersion = "1.7.1";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -3395,6 +3397,20 @@ void copyText(const std::string& s, const char* what) {
     notify(ok ? fmt(T("%s copi\xC3\xA9 : %s", "%s copied: %s"), what, s.c_str()) : std::string(T("Presse-papier indisponible.", "Clipboard unavailable.")));
 }
 
+// Page de soutien : s'ouvre dans le navigateur, sur un fil a part pour ne pas figer le jeu.
+void openSupport() {
+    g_menuOpen = false;
+    notify(T("Merci ! La page s'ouvre dans ton navigateur : ko-fi.com/ssyst3m", "Thank you! The page opens in your browser: ko-fi.com/ssyst3m"));
+    AllowSetForegroundWindow(ASFW_ANY);
+    const HANDLE th = CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+        const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        ShellExecuteW(nullptr, L"open", L"https://ko-fi.com/ssyst3m", nullptr, nullptr, SW_SHOWNORMAL);
+        if (SUCCEEDED(co)) CoUninitialize();
+        return 0;
+    }, nullptr, 0, nullptr);
+    if (th) CloseHandle(th);
+}
+
 std::string pasteText() {
     std::string out;
     if (!OpenClipboard(nullptr)) return out;
@@ -3469,6 +3485,8 @@ std::vector<Row> rows() {
             }
         }
         r.push_back({T("PARAM\xC3\x88TRES", "SETTINGS"), "", true, [] { go(P_SETTINGS); }, nullptr, T("Pseudo, personnage, langue.", "Nickname, character, language.")});
+        r.push_back({T("ME SOUTENIR", "SUPPORT ME"), T("PAIE-MOI UN CAF\xC3\x89", "BUY ME A COFFEE"), true, [] { openSupport(); }, nullptr,
+                     T("Ouvre ko-fi.com/ssyst3m dans ton navigateur.", "Opens ko-fi.com/ssyst3m in your browser.")});
         r.push_back({T("FERMER", "CLOSE"), "", true, [] { g_menuOpen = false; }});
     } else if (g_page == P_LOBBY) {
         if (host) {

@@ -155,7 +155,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.7.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v1.7.1.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist).
@@ -534,7 +534,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.7.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v1.7.1.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas).

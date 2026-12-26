@@ -12,7 +12,7 @@ lib /nologo /machine:x64 /def:%VH%\ViceHook.def /out:build\ViceHook.lib || exit 
 
 echo === ZombieMode.asi ===
 cl %COMMON% /std:c++17 /EHsc /LD /I%VH%\sdk\inc /Fobuild\ /Fe:build\ZombieMode.asi src\zombie.cpp src\net.cpp ^
-  /link build\ViceHook.lib user32.lib winmm.lib ole32.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
+  /link build\ViceHook.lib user32.lib shell32.lib winmm.lib ole32.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
 
 echo === nettest.exe (test du reseau hors du jeu) ===
 cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\nettest.exe tools\nettest.cpp src\net.cpp || exit /b 1
@@ -29,7 +29,7 @@ cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\introtest.exe tools\introtest.c
 echo === menutest.exe (images du menu F4 hors du jeu : build\menutest.exe dossier) ===
 if not exist build\mt mkdir build\mt
 cl %COMMON% /W1 /std:c++17 /EHsc /I%VH%\sdk\inc /Fobuild\mt\ /Fe:build\menutest.exe tools\menutest.cpp src\net.cpp ^
-  /link user32.lib gdi32.lib ole32.lib winmm.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
+  /link user32.lib shell32.lib gdi32.lib ole32.lib winmm.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
 echo === uibake.exe (images de l'interface : build\uibake.exe assets\ui) ===
 if not exist build\ub mkdir build\ub
 cl %COMMON% /W3 /std:c++17 /EHsc /Fobuild\ub\ /Fe:build\uibake.exe tools\uibake.cpp || exit /b 1
