@@ -3,7 +3,7 @@
 #   ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
-import hashlib, os, re, shutil, sys, zipfile
+import hashlib, os, re, shutil, struct, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_MODEL_TAG = b'leonida-undead:user-model'  # marqueur PNG ecrit par tools\box-render\render.js --models
@@ -46,7 +46,7 @@ def user_model_images(folder):
 
 
 MODEL_EXTS = ('.obj', '.mtl', '.gltf', '.glb')  # maillages 3D ; le <nom>.json d'un maillage est refuse a part
-PLAYER_TOOLS = ('render.js', 'vrais-modeles.js', 'vrais-modeles.ps1', 'vrais-modeles.bat')
+PLAYER_TOOLS = ('render.js', 'arme3d.js', 'vrais-modeles.js', 'vrais-modeles.ps1', 'vrais-modeles.bat')
 
 
 def box_models():
@@ -57,7 +57,7 @@ def box_models():
 
 
 def missing_weapon_images(folder):
-    """Images d'armes absentes : loadBoxTextures (src/zombie.cpp) coupe toute l'animation s'il en manque une."""
+    """Images d'armes absentes : loadBoxTextures (src/zombie.cpp) coupe toutes les images s'il en manque une."""
     return [f for n in box_models() for f in ('arme_%s.png' % n, 'arme_%s_lum.png' % n)
             if not os.path.isfile(os.path.join(folder, f))]
 
@@ -83,16 +83,48 @@ def check_boite(boite):
     return None
 
 
+OLD_BOX = ('base_*.png', 'light_*.png', 'grain_*.png', 'scene.js*')  # boite a l'ecran, retiree en 1.8.0
+
+
 def stage_box(boite, staged_box):
     err = check_boite(boite)
     if err:
         sys.exit(err)
     # blocs/ : copie des images en blocs faite chez le joueur par outils\vrais-modeles
-    shutil.copytree(boite, staged_box, ignore=shutil.ignore_patterns('blocs', '*.tmp'))
+    shutil.copytree(boite, staged_box, ignore=shutil.ignore_patterns('blocs', '*.tmp', *OLD_BOX))
     # Le rendu automatique peut avoir remplace une image pendant la copie.
     err = check_boite(staged_box)
     if err:
         sys.exit(err)
+
+
+# boite mystere 3D : faite par tools\boite3d (nos maillages et nos textures), a cote des fichiers de travail qui restent dehors
+BOX3D_DIR = os.path.join(ROOT, 'assets', 'boite3d')
+BOX3D_FILES = ('undead_box.zdr', 'undead_lid.zdr')
+
+
+def check_zdr(path):
+    """Message d'erreur si ce n'est pas un modele isole complet (RSC8, version, taille annoncee), sinon None."""
+    if not os.path.isfile(path):
+        return 'modele 3D de la boite absent : ' + path
+    with open(path, 'rb') as f:
+        head = f.read(16)
+    if len(head) < 16 or head[:8] != b'RSC8\xb1\x1f\x00\x00':
+        return "ce n'est pas un modele isole du jeu : " + path
+    v, p = struct.unpack('<II', head[8:])
+    if v & 15 != 0xB or p & 15 != 1 or os.path.getsize(path) != 16 + (v & ~15) + (p & ~15):
+        return 'modele 3D de la boite incomplet : ' + path
+    return None
+
+
+def stage_box3d(folder, dst):
+    os.makedirs(dst)
+    for f in BOX3D_FILES:
+        err = check_zdr(os.path.join(folder, f))
+        if err:
+            sys.exit(err)
+        shutil.copy2(os.path.join(folder, f), dst)
+    # jamais les undead_arme_*.zdr, faits chez le joueur avec les modeles de son jeu
 
 
 def main():
@@ -114,6 +146,7 @@ def main():
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
     stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))
+    stage_box3d(BOX3D_DIR, os.path.join(dst, 'ZombieMode', 'boite3d'))
     # interface : images faites par tools\uibake.cpp (rien du jeu)
     shutil.copytree(os.path.join(ROOT, 'assets', 'ui'), os.path.join(dst, 'ZombieMode', 'ui'))
     # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
@@ -139,7 +172,7 @@ def main():
     for src, dst_name in (('third_party/LICENSE-LeonidaUndead-MIT', 'LeonidaUndead-before-1.7.0-MIT.txt'),
                      ('third_party/vicehook/LICENSE', 'ViceHook-LICENSE.txt'), ('third_party/vicehook/NOTICE.md', 'ViceHook-NOTICE.md'),
                      ('third_party/LICENSE-Kerosene', 'Kerosene-LICENSE.txt'), ('third_party/LICENSE-MenyooDX12', 'MenyooDX12-LICENSE.txt'),
-                     ('third_party/LICENSE-LuzLink', 'LuzLink-LICENSE.txt'),
+                     ('third_party/LICENSE-LuzLink', 'LuzLink-LICENSE.txt'), ('third_party/LICENSE-VISE', 'VISE-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
     zp = os.path.join(out, name + '.zip')

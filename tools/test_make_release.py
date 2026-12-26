@@ -3,7 +3,7 @@
 import os, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_release import USER_MODEL_TAG, box_models, check_boite, official_vicehook, user_model_images, stage_box
+from make_release import USER_MODEL_TAG, box_models, check_boite, official_vicehook, user_model_images, stage_box, stage_box3d, BOX3D_DIR
 from unittest.mock import patch
 import shutil
 
@@ -78,4 +78,25 @@ with tempfile.TemporaryDirectory() as d:
             assert f in str(exc)
         else:
             raise AssertionError('ViceHook accepte : ' + f)
+# Boite 3D : seulement les deux modeles, complets ; les fichiers de travail restent dehors
+def refuse3d(folder, f):
+    with tempfile.TemporaryDirectory() as o:
+        try:
+            stage_box3d(folder, os.path.join(o, 'boite3d'))
+        except SystemExit as exc:
+            assert f in str(exc), exc
+        else:
+            raise AssertionError('boite 3D acceptee : ' + f)
+
+
+with tempfile.TemporaryDirectory() as d:
+    out = os.path.join(d, 'out')
+    stage_box3d(BOX3D_DIR, out)
+    assert sorted(os.listdir(out)) == ['undead_box.zdr', 'undead_lid.zdr'], os.listdir(out)
+    good = open(os.path.join(out, 'undead_lid.zdr'), 'rb').read()
+    for bad in (good[:-1], b'RSC7' + good[4:], b''):
+        put(out, 'undead_lid.zdr', bad)
+        refuse3d(out, 'undead_lid.zdr')
+    os.remove(os.path.join(out, 'undead_lid.zdr'))
+    refuse3d(out, 'undead_lid.zdr')
 print('OK')

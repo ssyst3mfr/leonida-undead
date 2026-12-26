@@ -26,9 +26,22 @@ cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\synctest.exe tools\synctest.cpp
 echo === introtest.exe (test de la camera d'introduction hors du jeu) ===
 cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\introtest.exe tools\introtest.cpp || exit /b 1
 
+echo === box3dlogictest.exe (boite mystere 3D : deroulement, hors du jeu) ===
+cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\box3dlogictest.exe tools\box3dlogictest.cpp || exit /b 1
+
+echo === box3dgeomtest.exe (boite mystere 3D : geometrie, hors du jeu) ===
+cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\box3dgeomtest.exe tools\box3dgeomtest.cpp || exit /b 1
+
+echo === box3dnettest.exe (boite mystere 3D : messages de coop, hors du jeu) ===
+cl %COMMON% /std:c++17 /EHsc /Fobuild\ /Fe:build\box3dnettest.exe tools\box3dnettest.cpp || exit /b 1
+
 echo === menutest.exe (images du menu F4 hors du jeu : build\menutest.exe dossier) ===
 if not exist build\mt mkdir build\mt
 cl %COMMON% /W1 /std:c++17 /EHsc /I%VH%\sdk\inc /Fobuild\mt\ /Fe:build\menutest.exe tools\menutest.cpp src\net.cpp ^
+  /link user32.lib shell32.lib gdi32.lib ole32.lib winmm.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
+echo === box3dgametest.exe (boite mystere 3D : le vrai code du mod avec un faux jeu) ===
+if not exist build\gt mkdir build\gt
+cl %COMMON% /W1 /std:c++17 /EHsc /I%VH%\sdk\inc /Fobuild\gt\ /Fe:build\box3dgametest.exe tools\box3dgametest.cpp src\net.cpp ^
   /link user32.lib shell32.lib gdi32.lib ole32.lib winmm.lib xaudio2.lib ws2_32.lib winhttp.lib || exit /b 1
 echo === uibake.exe (images de l'interface : build\uibake.exe assets\ui) ===
 if not exist build\ub mkdir build\ub

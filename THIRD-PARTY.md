@@ -14,7 +14,7 @@ The release zip also has the official, unchanged `ViceHook.dll` 0.31.0 in `ViceH
 
 In the release zip, the licence texts of everything compiled into the mod are in the `licenses/` folder: ViceHook's SDK
 (`ViceHook-LICENSE.txt`, `ViceHook-NOTICE.md`), Kerosene (`Kerosene-LICENSE.txt`), Menyoo DX12 (`MenyooDX12-LICENSE.txt`),
-LuzLink (`LuzLink-LICENSE.txt`) and the GTA VI NativeDB
+LuzLink (`LuzLink-LICENSE.txt`), VISE (`VISE-LICENSE.txt`) and the GTA VI NativeDB
 (`NativeDB-LICENSE.txt`).
 
 | What | Author / source | Licence | Used for |
@@ -25,6 +25,9 @@ LuzLink (`LuzLink-LICENSE.txt`) and the GTA VI NativeDB
 | **GTA VI NativeDB** | [ScriptHook VI](https://github.com/modpapi/scripthook-vi) | CC BY 4.0 | Native names and ids (through ViceHook's `natives.h`). |
 | **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | MIT — `third_party/LICENSE-MenyooDX12` | Co-op synchronisation since 1.7.0 (`src/sync.h`): sender clock, adaptive playout delay, snapshot buffer and curve, ported to C++ from Menyoo Online's `sync_math.rs`. Also: mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock. |
 | **LuzLink** | acuteflower ([acuteflower/luzlink](https://github.com/acuteflower/luzlink)) | MIT — `third_party/LICENSE-LuzLink` | Co-op synchronisation since 1.7.0 (`src/sync.h`, `src/zombie.cpp`): distance correction and walking a remote body with the game's own movement task. Ideas for the invite code, UPnP and the two kinds of messages (`src/net.h`). |
+| **OpenSix** | [mybugga/OpenSix](https://github.com/mybugga/OpenSix), version `eaaebd9` | GPL-3.0 (same text as `LICENSE`) | Built the two models of the 3D mystery box (`ZombieMode/boite3d/*.zdr`) from our own meshes and textures. Not included; our changes to it are in `tools/boite3d/opensix.patch`. Its writing of model files is ported to JavaScript in `tools/box-render/arme3d.js`, which makes the 3D weapons on the player's PC from their own game. |
+| **VISE** | letilav0 ([letilav0/VISE](https://github.com/letilav0/VISE)) | MIT — `third_party/LICENSE-VISE` | 3D mystery box: how to make the game load a model file from the mod's folder (after `plugins/vise-vfs/src/stream_hook.cpp`). |
+| **LarpFPV** | [Printathan/LarpFPV](https://github.com/Printathan/LarpFPV) | GPL-3.0 (same text as `LICENSE`) | 3D mystery box: notes on the header of a loose model file (`tools/zdr/loose-rsc8.md`). No code or file copied. |
 
 ## The ViceHook copy shipped up to v1.5.0
 
@@ -69,5 +72,7 @@ stay here because `tools/menutest.cpp` draws with them. What they changed:
 
 ## Game
 
-No game code, data or assets are included. GTA VI, its weapon and brand names are trademarks of Rockstar Games /
+No game code, meshes, textures or sounds are included. The two model files of the 3D mystery box hold a few kilobytes of
+shader settings (ids, parameter values, vertex layout) that OpenSix copies from props of the game, because the game needs
+them to draw a model; see `tools/boite3d/README.md`. GTA VI, its weapon and brand names are trademarks of Rockstar Games /
 Take-Two Interactive. This project is not affiliated with or endorsed by them, nor by the authors of the tools above.

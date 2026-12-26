@@ -1,0 +1,48 @@
+diff --git a/src/OpenSix.Core/Formats/Gta6/Port/Gta6ObjectModel.cs b/src/OpenSix.Core/Formats/Gta6/Port/Gta6ObjectModel.cs
+index 10c0ba8..7810b46 100644
+--- a/src/OpenSix.Core/Formats/Gta6/Port/Gta6ObjectModel.cs
++++ b/src/OpenSix.Core/Formats/Gta6/Port/Gta6ObjectModel.cs
+@@ -395,6 +395,7 @@ static class Gta6ObjectModel
+                 [Gta6ObjectDonors.SurfaceTexture] = Embed(shader.Textures.GetValueOrDefault(SpecularSampler), "_s", srgb: false, Shine)
+                     ?? Plain("_plain_s", srgb: false, 255, Roughness(PlainShine), 0),
+                 [Gta6ObjectDonors.GlowTexture] = colour,
++                [0x739E3D0D] = Plain("_plain_s2", srgb: false, 128, 0, 0), // SpecularTex2 : la valeur de la texture commune du jeu
+             };
+             blocks.Add(Gta6ObjectDonors.AddShader(builder, donors[surfaces[material]], textures));
+         }
+@@ -462,6 +463,8 @@ static class Gta6ObjectModel
+     // GTA V's specular intensity as the game's surface map: metalness (red), roughness (green) and occlusion (blue).
+     static Texture Shine(string name, Texture texture)
+     {
++        if (texture.Name.EndsWith("_brut")) // carte deja au format du jeu (metal, rugosite, occlusion)
++            return TextureEncoder.Encode(name, texture.Width, texture.Height, BcDecoder.DecodeToBgra(texture), TextureFormat.DXT1, FullChain(texture));
+         var pixels = BcDecoder.DecodeToBgra(texture);
+         for (int i = 0; i < pixels.Length; i += 4)
+             (pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]) = (255, Roughness(pixels[i + 2]), 0, 255);
+diff --git a/src/OpenSix.Core/Formats/Gtav/CollisionBound.cs b/src/OpenSix.Core/Formats/Gtav/CollisionBound.cs
+index bc36002..1a6913f 100644
+--- a/src/OpenSix.Core/Formats/Gtav/CollisionBound.cs
++++ b/src/OpenSix.Core/Formats/Gtav/CollisionBound.cs
+@@ -63,6 +63,9 @@ public sealed partial class CollisionBound
+     public IReadOnlyList<CollisionCurvedEdge> CurvedEdges { get; private init; } = [];
+     public IReadOnlyList<CollisionBoundChild> Children { get; private init; } = [];
+ 
++    internal static CollisionBound Block(Vector3 low, Vector3 high, byte material) => new() { Type = CollisionBoundType.Box, BoundsMin = low, BoundsMax = high, Center = (low + high) / 2, MaterialId = material };
++    internal static CollisionBound Group(params CollisionBound[] parts) => new() { Type = CollisionBoundType.Composite, Children = [.. parts.Select((part, i) => new CollisionBoundChild(part, Matrix4x4.Identity, i))] };
++
+     public static CollisionBound Load(byte[] file)
+     {
+         Rsc7Resource resource = Rsc7Resource.Load(file);
+diff --git a/src/OpenSix.Core/OpenSix.Core.csproj b/src/OpenSix.Core/OpenSix.Core.csproj
+index c7e4b0d..0816050 100644
+--- a/src/OpenSix.Core/OpenSix.Core.csproj
++++ b/src/OpenSix.Core/OpenSix.Core.csproj
+@@ -15,7 +15,7 @@
+     <PackageReference Include="NLayer" Version="3.0.1" />
+     <PackageReference Include="NVorbis" Version="0.10.5" />
+     <PackageReference Include="PCRE.NET" Version="1.6.1" />
+-    <InternalsVisibleTo Include="OpenSix.Core.Tests" />
++    <InternalsVisibleTo Include="OpenSix.Core.Tests" /><InternalsVisibleTo Include="boite" />
+     <EmbeddedResource Include="Formats\Meta\WellKnownNames.txt" LogicalName="OpenSix.WellKnownNames.txt" />
+     <EmbeddedResource Include="Tools\Blender\*.py" LogicalName="OpenSix.Blender.%(Filename)%(Extension)" />
+     <!-- Stand-in for the Xbox GDK's xmem.dll, so the user's Bink2Scarlett.dll loads on Windows. The plugins CMake build

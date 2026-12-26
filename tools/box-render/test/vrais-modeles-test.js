@@ -58,14 +58,19 @@ fs.writeFileSync(fake, `
 const a = process.argv.slice(2), fs = require('fs');
 if (process.env.FAKE_SIXNG_FAIL) { console.error('data.rpf illisible'); process.exit(1); }
 if (a[0] === 'index') process.exit(0);
-if (a[0] === 'weapon' && a[1] === 'w_pi_klose_01') {
-  let obj = '# SixNG Wavefront OBJ for w_pi_klose_01\\n';
+if (a[0] === 'weapon' && (a[1] === 'w_pi_klose_01' || process.env.FAKE_SIXNG_ALL)) {
+  let obj = '# SixNG Wavefront OBJ for ' + a[1] + '\\nvn 0 1 0\\nvt 0 0\\nvt 1 0\\nvt 0 1\\nvt 1 1\\nusemtl m_shader00\\n';
+  let n = 1;
   const box = (x0, y0, z0, x1, y1, z1) => {
     for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) obj += 'v ' + x + ' ' + y + ' ' + z + '\\n';
-    for (const f of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) obj += 'f ' + f.map(i => i - 8).join(' ') + '\\n';
+    for (const f of [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]) obj += 'f ' + f.map((i, k) => (i + n) + '/' + (k + 1) + '/1').join(' ') + '\\n';
+    n += 8;
   };
-  box(0, -1.5, 8, 22, 1.5, 12); box(1, -1.4, -2, 5, 1.4, 8);
-  fs.writeFileSync(a[a.indexOf('-o') + 1], obj); process.exit(0);
+  box(0, 0.08, -0.015, 0.22, 0.12, 0.015); box(0.01, -0.02, -0.014, 0.05, 0.08, 0.014);
+  const out = a[a.indexOf('-o') + 1], j = Buffer.from(JSON.stringify({ asset: { version: '2.0' }, materials: [{ name: 'm/shader00', extras: { textures: [] } }] })), h = Buffer.alloc(20);
+  if (!out.endsWith('.glb') || !a.includes('--obj')) process.exit(9);
+  h.write('glTF', 'latin1'); h.writeUInt32LE(2, 4); h.writeUInt32LE(20 + j.length, 8); h.writeUInt32LE(j.length, 12); h.write('JSON', 16, 'latin1');
+  fs.writeFileSync(out, Buffer.concat([h, j])); fs.writeFileSync(out.replace('.glb', '.obj'), obj); process.exit(0);
 }
 console.error('weapon not found'); process.exit(1);
 `);
@@ -90,7 +95,7 @@ delete process.env.FAKE_SIXNG_FAIL;
 assert.deepStrictEqual(snapshot(), before, 'boite intacte apres un echec');
 
 // rendu : seul le pistolet passe au vrai modele, les autres armes gardent leurs blocs
-assert.strictEqual(main(args), 0);
+assert.strictEqual(main(args), 1, 'incomplet : le mod reessaiera');
 const tag = f => fs.readFileSync(path.join(boite, f)).includes('leonida-undead:user-model');
 assert.ok(tag('arme_pistolet.png') && tag('arme_pistolet_lum.png'), 'pistolet rendu avec le modele');
 assert.strictEqual(fs.readFileSync(path.join(boite, 'blocs', 'arme_pistolet.png'), 'latin1'), 'blocs arme_pistolet.png', 'blocs d\'origine copies');
@@ -100,8 +105,22 @@ for (const n of names.filter(n => n !== 'pistolet'))
 assert.strictEqual(fs.readFileSync(path.join(local, 'LeonidaUndead', 'jeu.txt'), 'utf8'), game, 'dossier du jeu retenu');
 
 // relance : la copie des blocs n'est pas ecrasee par le rendu du modele
-assert.strictEqual(main(args), 0);
+assert.strictEqual(main(args), 1);
 assert.strictEqual(fs.readFileSync(path.join(boite, 'blocs', 'arme_pistolet_lum.png'), 'latin1'), 'blocs arme_pistolet_lum.png');
+
+// armes 3D : faites a cote de la caisse, seulement ce qui manque, et un fichier abime est refait
+process.env.FAKE_SIXNG_ALL = '1';
+const b3d = path.join(T, 'boite3d'), zdr = n => path.join(b3d, `undead_arme_v1_${n}.zdr`);
+fs.mkdirSync(b3d);
+fs.copyFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'boite3d', 'undead_lid.zdr'), path.join(b3d, 'undead_lid.zdr'));
+assert.strictEqual(main(args), 0, 'tout est fait');
+assert.ok(names.every(n => fs.existsSync(zdr(n)) && tag(`arme_${n}.png`)), '12 images et 12 modeles');
+assert.ok(!fs.readdirSync(b3d).some(f => f.endsWith('.tmp')), 'pas de reste');
+const whole = fs.readFileSync(zdr('pm')), old = fs.statSync(zdr('pompe')).mtimeMs, png = fs.statSync(path.join(boite, 'arme_pm.png')).mtimeMs;
+fs.writeFileSync(zdr('pm'), whole.subarray(0, whole.length - 5));
+assert.strictEqual(main(args), 0);
+assert.ok(fs.readFileSync(zdr('pm')).equals(whole), 'fichier abime refait a l\'identique');
+assert.ok(fs.statSync(zdr('pompe')).mtimeMs === old && fs.statSync(path.join(boite, 'arme_pm.png')).mtimeMs === png, 'le reste n\'est pas refait');
 
 // aucun modele dans le mod, dossier de travail efface
 assert.deepStrictEqual(Object.keys(snapshot()).filter(f => /\.(obj|mtl|gltf|glb)$/i.test(f)), []);

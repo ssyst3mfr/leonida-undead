@@ -1,12 +1,16 @@
 'use strict';
 // Vrais modeles des armes dans la boite mystere, rendus chez le joueur a partir de SON jeu (lance par vrais-modeles.ps1).
-//   node vrais-modeles.js --sixng <sixng.exe> --boite <mods\ZombieMode\boite> [--game <dossier du jeu>] [--w 960 --h 540]
+//   node vrais-modeles.js --sixng <sixng.exe> --boite <mods\ZombieMode\boite> [--boite3d <mods\ZombieMode\boite3d>]
+//     [--game <dossier du jeu>] [--w 960 --h 540]
+// Avec boite3d\undead_lid.zdr a cote, arme3d.js en fait aussi les modeles 3D qui sortent de la boite posee dans la zone
+// (boite3d\undead_arme_v1_<nom>.zdr). Seul ce qui manque est refait.
 // SixNG extrait les 12 modeles dans un dossier temporaire (efface a la fin), render.js --models fait les images, et seules
 // les paires arme_<nom>.png / arme_<nom>_lum.png rendues avec un modele remplacent les images en blocs (copie dans
 // boite\blocs). Jeu introuvable, modele introuvable ou rendu rate : l'arme garde son image en blocs.
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const RENDER = path.join(__dirname, 'render.js');
+const arme3d = require('./arme3d.js');
 const TAG = 'leonida-undead:user-model';  // marqueur des PNG faits avec un modele (render.js)
 
 // Dossier du jeu : celui qui contient data.rpf et l'executable de la console (game_scarlett_master.exe) ou
@@ -122,6 +126,7 @@ function install(out, boite, names) {
 function main(argv) {
   const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const boite = path.resolve(opt('--boite') || path.join(__dirname, '..', 'boite')), sixng = opt('--sixng');
+  const b3d = path.resolve(opt('--boite3d') || path.join(boite, '..', 'boite3d')), lid = path.join(b3d, 'undead_lid.zdr');
   if (!fs.existsSync(path.join(boite, 'base_00.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
   const game = findGame(opt('--game'), process.env, boite);
   if (!game) { console.log('Jeu introuvable : les images en blocs sont gardees.'); return 2; }  // 2 : vrais-modeles.ps1 demande le dossier
@@ -136,19 +141,24 @@ function main(argv) {
     try { run('index', 'data.rpf'); } catch (e) { console.log('SixNG ne lit pas le jeu (' + err(e) + ') : les images en blocs sont gardees.'); return 1; }
     remember(game);
     const list = JSON.parse(execFileSync(process.execPath, [RENDER, '--list-weapons'], { encoding: 'utf8' }));
-    const models = path.join(work, 'models');
+    const all = list.map(w => w[0]), models = path.join(work, 'models');
+    const need2d = all.filter(n => ![`arme_${n}.png`, `arme_${n}_lum.png`].every(f => tagged(path.join(boite, f))));
+    const need3d = fs.existsSync(lid) ? all.filter(n => !arme3d.current(path.join(b3d, arme3d.fileName(n)))) : [];
     fs.mkdirSync(models);
     const found = [];
     for (const [n, s] of list) {
-      try { run('weapon', s, '-o', path.join(models, n + '.obj')); found.push(n); } catch (e) { console.log(`${n} : modele ${s} introuvable (${err(e)})`); }
+      if (!need2d.includes(n) && !need3d.includes(n)) continue;
+      try { run('weapon', s, '-o', path.join(models, n + '.glb'), '--obj'); found.push(n); } catch (e) { console.log(`${n} : modele ${s} introuvable (${err(e)})`); }
     }
-    const r = found.length && spawnSync(process.execPath, [RENDER, path.join(work, 'out'), '--w', opt('--w') || '960', '--h', opt('--h') || '540',
-      '--weapons', '--only', found.join(','), '--models', models, ...(opt('--workers') ? ['--workers', opt('--workers')] : [])], { stdio: 'inherit' });
+    const ok3d = need3d.length ? arme3d.make(need3d.filter(n => found.includes(n)), models, lid, b3d) : [];
+    const flat = need2d.filter(n => found.includes(n));
+    const r = flat.length && spawnSync(process.execPath, [RENDER, path.join(work, 'out'), '--w', opt('--w') || '960', '--h', opt('--h') || '540',
+      '--weapons', '--only', flat.join(','), '--models', models, ...(opt('--workers') ? ['--workers', opt('--workers')] : [])], { stdio: 'inherit' });
     if (r && r.status !== 0) console.log('Rendu interrompu : seules les armes deja rendues sont remplacees.');
-    const done = install(path.join(work, 'out'), boite, list.map(w => w[0]));
-    const kept = list.map(w => w[0]).filter(n => !done.includes(n));
-    console.log(`Vrais modeles : ${done.length}/${list.length}` + (kept.length ? ` ; images en blocs gardees : ${kept.join(', ')}` : ''));
-    return done.length ? 0 : 1;
+    const done = install(path.join(work, 'out'), boite, flat), kept = need2d.filter(n => !done.includes(n));
+    console.log(`Vrais modeles : ${all.length - kept.length}/${all.length}` + (kept.length ? ` ; images en blocs gardees : ${kept.join(', ')}` : ''));
+    if (fs.existsSync(lid)) console.log(`Armes 3D : ${all.length - need3d.length + ok3d.length}/${all.length}`);
+    return kept.length || ok3d.length < need3d.length ? 1 : 0;  // 1 : le mod reessaie (3 fois au plus), sans refaire ce qui est pret
   } finally {
     fs.rmSync(work, { recursive: true, force: true });  // modeles extraits : jamais laisses dans le mod
   }

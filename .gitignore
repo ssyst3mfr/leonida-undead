@@ -25,3 +25,5 @@ assets/boite-models/
 # decors des images de la page (tools/readme-images/scene) : fichiers de travail de Blender
 *.blend
 *.blend1
+# musique de la boite : son tiers, jamais dans le depot
+assets/sons/boite_musique.wav

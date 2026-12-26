@@ -82,7 +82,7 @@ try {
         $code = Invoke-Node $node ($base + @("--game", $pick.SelectedPath))
     }
     Set-Etat ($code -eq 0)
-    if ($Auto) { Say $(if ($code -eq 0) { "Termine : les vraies armes seront dans la boite a la prochaine ouverture." } else { "Echec (code $code) : les images en blocs sont gardees." }) }
+    if ($Auto) { Say $(if ($code -eq 0) { "Termine : les vraies armes seront dans la boite a la prochaine ouverture." } else { "Incomplet (code $code) : ce qui manque garde l'ancienne image." }) }
     exit $code
 } catch {
     Set-Etat $false

@@ -76,12 +76,14 @@ const std::wstring& vhDir() {
 VH_API void scriptRegister(HMODULE, void (*)()) {}
 VH_API void scriptUnregister(HMODULE) {}
 VH_API void scriptWait(DWORD) {}
+#ifndef BOX3D_GAMETEST  // box3dgametest.cpp fournit un faux jeu
 VH_API void nativeInit(uint64_t) {}
 VH_API void nativePush64(uint64_t) {}
 VH_API uint64_t* nativeCall() {
     static uint64_t r[16];
     return r;
 }
+#endif
 VH_API void keyboardHandlerRegister(KeyboardHandler) {}
 VH_API void keyboardHandlerUnregister(KeyboardHandler) {}
 VH_API void blockGameInput(uint32_t) {}

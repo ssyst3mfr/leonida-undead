@@ -49,12 +49,20 @@
 
 #include "weapons_table.inc"
 
+#undef near
+#undef far
 namespace {
+#include "box3d_logic.h"
+#include "box3d_net.h"
+#include "box3d_geom.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Natives (ids de la build 1.0.2.1)
 // ---------------------------------------------------------------------------------------------------------------
 namespace id {
+constexpr uint64_t SET_ENTITY_LOD_DIST = 0x58378840A04BF80Full;
+constexpr uint64_t SET_ENTITY_ROTATION = 0x0121BBE16337CEB2ull;
+constexpr uint64_t CREATE_OBJECT_ASYNC = 0xB5D931480F975EE7ull;
 constexpr uint64_t PLAYER_PED_ID = 0x6471F11FF69D8A77ull;
 constexpr uint64_t DOES_ENTITY_EXIST = 0xD1F0E9882BD42914ull;
 constexpr uint64_t IS_ENTITY_DEAD = 0x18AFB44582A4E077ull;
@@ -307,7 +315,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.7.1";
+constexpr const char* kVersion = "1.8.0";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -674,10 +682,15 @@ void loadFolder(const std::wstring& dir, std::vector<Clip>& out) {
     FindClose(h);
 }
 
+bool g_boxMusic = false;  // sons\boite_musique.wav est la : pas de tics par-dessus
+
 void loadSounds() {
     const std::wstring dir = g_dir + L"\\ZombieMode\\sons";
     int ok = 0;
     for (int i = 0; i < S_COUNT; ++i) ok += loadWav(dir + L"\\" + kSfxFile[i] + L".wav", g_sfx[i]) ? 1 : 0;
+    // musique de la boite, facultative : prend la place de boite_ouverture.wav
+    Clip music;
+    if (loadWav(dir + L"\\boite_musique.wav", music)) g_sfx[S_BOX_OPEN] = std::move(music), g_boxMusic = true;
     loadFolder(dir + L"\\zombies", g_zVoices);
     loadFolder(dir + L"\\zombies\\cri", g_zYells);
     logf("sons : %d / %d sons d'interface, %zu voix de zombies, %zu cris", ok, int(S_COUNT), g_zVoices.size(), g_zYells.size());
@@ -946,6 +959,42 @@ bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why) {
     return false;
 }
 
+// VI_CREATE_OBJECT_ASYNC : meme recette que ped(). Fibre worker seulement (attend).
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why) {
+    *out = Object{};
+    if (!ready(why)) return false;
+    const uint64_t prog = currentProgram();
+    if (!prog) { *why = "aucun programme de script trouve"; return false; }
+    const uint32_t token = tokenFor(prog, 0x5A67CA801EB43EC7ull);
+    if (!token) { *why = "pas de type de tache objet"; return false; }
+    uint64_t cells[11] = {key, 0, 0, 0, 1, 0, 0, 0, 0, 0, token};
+    memcpy(&cells[1], &pos, 16);
+    nativeInit(id::CREATE_OBJECT_ASYNC);
+    for (uint64_t c : cells) nativePush64(c);
+    const uint64_t task = nativeCall()[0];
+    if (!readable(task, 0x40)) { *why = "la native n'a rendu aucune tache"; return false; }
+    uint64_t holder[4] = {};
+    reinterpret_cast<PinFn>(g_imgLo + kPinRva)(holder, reinterpret_cast<void*>(task));
+    if (!uint32_t(holder[0])) { *why = "tache non epinglee"; return false; }
+    for (int frame = 0; frame < kMaxFrames; ++frame) {
+        const uint64_t at = resolveStrong(uint32_t(holder[0]));
+        if (at && readable(at, 0x40)) {
+            const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
+            if (((q[2] >> 16) & 0xFF) == 5) {
+                const uint64_t err = q[4], a = q[5], b = q[6];
+                reinterpret_cast<PinFn>(g_imgLo + kUnpinRva)(holder, nullptr);
+                if (err) { *why = "le jeu a refuse"; return false; }
+                out->a = a, out->b = b;
+                if (!out->valid()) { *why = "tache finie sans entite"; return false; }
+                return true;
+            }
+        }
+        WAIT(0);
+    }
+    *why = "pas fini a temps (laissee epinglee)";
+    return false;
+}
+
 // VI_GIVE_ITEM_TO_PED_ASYNC (ped, bloc de 48 octets {guid 16, objet, nombre, raison, arrivee}, annulation, type).
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why) {
     if (!ready(why)) return false;
@@ -1150,12 +1199,25 @@ struct Zombie {
     double lastPosAt = 0;
 };
 std::vector<Zombie> g_z;
-bool g_paused = false;   // menu F4 ou boite mystere ouverts pendant une partie : zombies figes
-bool g_boxActive = false;
+bool g_paused = false;   // menu F4 ouvert pendant une partie : zombies figes
 void loadBoxTextures();
 void releaseBoxTextures();
-void closeBox();
-int g_boxNextRound = 0;  // manche a partir de laquelle une boite peut s'ouvrir
+namespace boxw {  // boite 3D dans le monde : box3d_game.h
+void reset();             // principale, au lancement
+void begin();             // worker, pendant la preparation
+void end();               // worker, a l'arret
+void release();           // worker, tout a la fin : rend les accessoires au jeu
+void frame(uint64_t t);   // principale, chaque image
+void use();               // touche d'action
+void shift(uint64_t dt);  // pause du solo
+bool inWorld();
+bool rolling();
+std::string menuValue();
+bool onData(int from, const std::vector<uint8_t>& d);
+void playerLeft(int slot);
+void joined();
+}  // namespace boxw
+namespace box3d { std::string menuHelp(); bool isUseKey(DWORD k); }
 constexpr int kBuf = 1000;
 
 // Resistance par manche. Corps : 4-5 balles en manche 1, puis de plus en plus. Tete : 1 balle jusqu'a la manche 4,
@@ -2596,6 +2658,7 @@ constexpr const char* kVars[] = {"light_override_mapdata_intensity", "light_over
                                  "indirect_light_emissive_multiplier", "indirect_light_local_lights_multiplier", "light_distance_intensity"};
 constexpr const wchar_t* kFlag = L"UNDEAD_BLACKOUT";  // rechargement du mod (Inser) en pleine partie
 bool g_on = false;
+uint64_t g_checkAt = 0;  // relecture unique, quelques secondes apres, pour le journal
 
 uint32_t joaat(const char* n) {
     uint32_t h = 0;
@@ -2627,12 +2690,24 @@ void set(bool on) {
             held += ok;
             logf("blackout : %s (%.2f) %s", v, was, ok ? "a zero" : "REFUSE");
         }
+    g_checkAt = now() + 8000;
     if (held) return;
     logf("blackout : ce ViceHook ne sait pas couper les lumieres proches, lumieres lointaines seulement");
     notify(T("Blackout partiel : installe le dernier ViceHook pour tout \xC3\xA9teindre.", "Partial blackout: install the latest ViceHook to kill every light."));
 }
 void hold() {  // le jeu peut les rallumer en chargeant un quartier
-    if (g_on) vh::invoke<void>(id::DISABLE_LODLIGHTS, TRUE);
+    if (!g_on) return;
+    vh::invoke<void>(id::DISABLE_LODLIGHTS, TRUE);
+    if (!g_checkAt || now() < g_checkAt) return;
+    g_checkAt = 0;
+    if (!vhopt::varGet) return;
+    std::string s;
+    for (const char* v : kVars) {
+        float is = -1.f;
+        vhopt::varGet(joaat(v), &is);
+        s += fmt(" %.2f", is);
+    }
+    logf("blackout : relu apres 8 s (0 = eteint) :%s", s.c_str());
 }
 void recover() {
     wchar_t v[4] = {};
@@ -2907,6 +2982,7 @@ void startMode(int zone) {
     g_zone = zone;
     g_outSince = 0;
     g_overWhy.clear();
+    boxw::reset();
     logf("=== lancement du mode zombie : zone %s ===", g_zones[size_t(zone)].name.c_str());
     post([] {
         temper::lock();
@@ -2921,6 +2997,7 @@ void startMode(int zone) {
         const uint64_t startedAt = now();
         cine::begin(z);
         setNight(true);  // pendant le noir du debut : l'heure ne change pas a l'ecran
+        logf("blackout : %s", g_blackout ? "demande" : "non demande (option BLACKOUT du menu sur Non)");
         blackout::set(g_blackout);
         ally::begin();
         ally::against(p);
@@ -2939,8 +3016,6 @@ void startMode(int zone) {
         g_queue.clear();
         resetBonuses();
         loadBoxTextures();
-        g_boxNextRound = 0;
-        g_boxActive = false;
         for (Species& s : g_species) s.ok = true, s.fails = 0;
         g_owned.clear();
         g_z.clear();
@@ -2966,6 +3041,8 @@ void startMode(int zone) {
             logf("nettoyage de depart %d : %d PNJ, %d vehicules retires", i, r.peds, r.vehs);
             WAIT(150);
         }
+        boxw::begin();
+        p = me();
         saveWeapons(p);
         stripAll(p);
         g_batHash = firstValid({0x29E48687u, 0x185AE7B8u, 0xA856495Au});
@@ -3011,12 +3088,12 @@ void stopMode(const char* why) {
     if (coop::hostGame() && g_phase != Phase::GameOver) coop::sendStop(false);
     coop::endGame();
     g_phase = Phase::Stopping;
-    g_boxActive = false;
     releaseBoxTextures();
     for (Zombie& z : g_z)
         if (z.frozen && exists(z.ped)) vh::invoke<void>(id::FREEZE_ENTITY_POSITION, z.ped, FALSE), z.frozen = false;
     g_paused = false;
     post([] {
+        boxw::end();
         deleteAllZombies();
         for (const ZModel& m : g_models) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m.key);
         Ped p = me();
@@ -3043,6 +3120,7 @@ void stopMode(const char* why) {
         }
         restoreWeapons(p);
         temper::unlock();
+        boxw::release();
         g_zone = -1;
         g_outSince = 0;
         g_phase = Phase::Off;
@@ -3236,28 +3314,19 @@ const char* const kBoxModel[] = {"pistolet", "revolver", "pm", "pompe", "assaut"
                                  "pistolet_es9", "akulus", "assaut_kz59", "precision_m306"};
 constexpr int kBoxModels = int(std::size(kBoxModel));
 constexpr float kTierWeight[] = {10.f, 6.f, 2.6f, 1.f};
-const char* const kTierName[] = {"ORDINAIRE", "RARE", "MAUDITE", "D\xC3\x89MONIAQUE"};
-const char* const kTierNameEn[] = {"COMMON", "RARE", "CURSED", "DEMONIC"};
 constexpr float kTierLight[4][3] = {{0.86f, 0.9f, 0.95f}, {0.5f, 0.86f, 1.f}, {0.74f, 0.5f, 1.f}, {1.f, 0.26f, 0.16f}};
 constexpr uint32_t kTierText[] = {0xC9C4B8FFu, 0x7FC4DDFFu, 0xA98AD8FFu, 0xD2463AFFu};
-constexpr int kBoxPrice = 1500;
-// Deroulement (ms), cale sur les sons : secousses, a-coups du couvercle, coeur, revelation, tenue, fermeture.
-constexpr double kBoxSpin = 6200, kBoxHold = 5000, kBoxClose = 950;
-double g_boxAt = 0, g_boxNextSwap = 0, g_boxCloseAt = 0;
-int g_boxPick = 0, g_boxModel = 0;
-bool g_boxGiven = false;
 
-// Images du rendu 3D (ZombieMode\boite, faites par tools\box-render) : chargees au debut d'une partie, liberees a la fin.
-constexpr int kBoxFrames = 40, kBoxLoop = 12;
+// Images des armes (ZombieMode\boite, faites par tools\box-render), montrees a la place d'une arme 3D absente :
+// chargees au debut d'une partie, liberees a la fin.
 struct BoxTex {
-    int base[kBoxFrames], light[kBoxFrames], loop[kBoxLoop], wep[kBoxModels], lum[kBoxModels], grain[4];
+    int wep[kBoxModels], lum[kBoxModels];
     bool made = false, ok = false;
 } g_btex;
 std::vector<int> boxTextures() {
     std::vector<int> v;
     auto add = [&](const int* a, int n) { v.insert(v.end(), a, a + n); };
-    add(g_btex.base, kBoxFrames), add(g_btex.light, kBoxFrames), add(g_btex.loop, kBoxLoop);
-    add(g_btex.wep, kBoxModels), add(g_btex.lum, kBoxModels), add(g_btex.grain, 4);
+    add(g_btex.wep, kBoxModels), add(g_btex.lum, kBoxModels);
     return v;
 }
 void registerBoxWeapons() {
@@ -3269,15 +3338,11 @@ void registerBoxWeapons() {
 void loadBoxTextures() {
     if (!g_btex.made) {
         g_btex.made = true;
-        auto tex = [](const std::string& f) { return createTexture(("ZombieMode\\boite\\" + f).c_str()); };
-        for (int k = 0; k < kBoxFrames; ++k) g_btex.base[k] = tex(fmt("base_%02d.png", k)), g_btex.light[k] = tex(fmt("light_%02d.png", k));
-        for (int k = 0; k < kBoxLoop; ++k) g_btex.loop[k] = tex(fmt("light_loop%02d.png", k));
         registerBoxWeapons();
-        for (int k = 0; k < 4; ++k) g_btex.grain[k] = tex(fmt("grain_%d.png", k));
         int missing = 0;
         for (int id : boxTextures()) missing += id < 0;
         g_btex.ok = missing == 0;
-        if (!g_btex.ok) logf("boite mystere : %d images manquantes dans ZombieMode\\boite (animation desactivee)", missing);
+        if (!g_btex.ok) logf("boite mystere : %d images manquantes dans ZombieMode\\boite (armes 3D seulement)", missing);
     }
     if (g_btex.ok) {
         const std::vector<int> ids = boxTextures();
@@ -3303,7 +3368,7 @@ bool hasModelTag(const std::wstring& png) {
 }
 void refreshBoxWeapons() {
     HANDLE process = g_renderProcess.load();
-    if (!process || g_boxActive || WaitForSingleObject(process, 0) != WAIT_OBJECT_0) return;
+    if (!process || boxw::rolling() || WaitForSingleObject(process, 0) != WAIT_OBJECT_0) return;
     g_renderProcess.store(nullptr);
     DWORD code = 1;
     GetExitCodeProcess(process, &code);
@@ -3339,47 +3404,24 @@ double nowMs() {  // horloge fine pour l'animation (GetTickCount64 avance par pa
 }
 
 bool owns(uint32_t h);
-int boxRoundsLeft() { return std::max(0, g_boxNextRound - g_round); }
 
-void openBox() {
-    if (!playing() || g_boxActive) return;
-    if (boxRoundsLeft() > 0) {
-        play(S_DENY);
-        notify(fmt(T("Bo\xC3\xAEte myst\xC3\xA8re : de nouveau disponible \xC3\xA0 la manche %d.", "Mystery box: available again at round %d."), g_boxNextRound));
-        return;
-    }
-    if (g_money < kBoxPrice) {
-        play(S_DENY);
-        notify(fmt(T("Bo\xC3\xAEte myst\xC3\xA8re : il te manque %s.", "Mystery box: you are %s short."), money(kBoxPrice - g_money).c_str()));
-        return;
-    }
-    refreshBoxWeapons();
-    g_money -= kBoxPrice;
-    g_boxNextRound = std::max(1, g_round) + 5;
-    // Tirage pondere par rarete ; une arme deja possedee est retiree une fois (elle reste possible)
+int drawPick(bool mine) {  // tirage pondere par rarete ; mine : une arme deja possedee est retiree une fois
     float total = 0;
     for (const BoxWeapon& w : kBox) total += kTierWeight[w.tier];
+    int pick = 0;
     for (int tries = 0; tries < 2; ++tries) {
         float r = frand(0.f, total);
-        g_boxPick = 0;
+        pick = 0;
         for (int i = 0; i < int(std::size(kBox)); ++i) {
             r -= kTierWeight[kBox[i].tier];
             if (r <= 0.f) {
-                g_boxPick = i;
+                pick = i;
                 break;
             }
         }
-        if (!owns(kBox[g_boxPick].hash)) break;
+        if (!mine || !owns(kBox[pick].hash)) break;
     }
-    g_boxActive = true;
-    g_boxGiven = false;
-    g_boxAt = nowMs();
-    g_boxCloseAt = 0;
-    g_boxNextSwap = g_boxAt + 2350;
-    g_boxModel = std::uniform_int_distribution<int>(0, kBoxModels - 1)(g_rng);
-    g_menuOpen = false;
-    play(S_BOX_OPEN);
-    logf("boite mystere ouverte (manche %d) : tirage %s", g_round, kBox[g_boxPick].name);
+    return pick;
 }
 
 void copyText(const std::string& s, const char* what) {
@@ -3466,10 +3508,11 @@ std::vector<Row> rows() {
         } else {
             r.push_back({T("BOUTIQUE", "SHOP"), "", true, [] { go(P_SHOP); }, nullptr, T("Armes, munitions, soins.", "Weapons, ammo, healing.")});
             if (playing()) {
-                const int left = boxRoundsLeft();
-                r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"), left > 0 ? fmt(T("manche %d", "round %d"), g_boxNextRound) : money(kBoxPrice),
-                             left == 0 && g_money >= kBoxPrice, [] { openBox(); }, nullptr,
-                             T("Une arme au hasard. Une fois toutes les 5 manches.", "A random weapon. Once every 5 rounds.")});
+                if (boxw::inWorld())  // la boite est dans la zone : la ligne ne fait qu'informer
+                    r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"),
+                                 boxw::menuValue(), false, nullptr, nullptr, box3d::menuHelp()});
+                else r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"), "\xE2\x80\x94", false, nullptr, nullptr,
+                             T("Pas de bo\xC3\xAEte sur cette carte.", "No box on this map.")});
                 r.push_back({T("MES BONUS", "POWER-UPS"), bonusCount() ? std::to_string(bonusCount()) : "", true, [] { go(P_BONUS); }, nullptr,
                              T("Les bonus laiss\xC3\xA9s par les zombies.", "Power-ups dropped by zombies.")});
             }
@@ -4361,10 +4404,6 @@ void handleKeys() {
             }
             continue;
         }
-        if (g_boxActive) {  // animation de la boite : Entree / Echap / Retour ferment une fois l'arme sortie
-            if (!repeat && (k == VK_RETURN || k == VK_ESCAPE || k == VK_BACK || k == VK_GAMEPAD_A || k == VK_GAMEPAD_B)) closeBox();
-            continue;
-        }
         if (g_typing && g_menuOpen) {  // saisie : code d'invitation ou pseudo
             if (repeat) continue;
             const size_t maxLen = g_typeFor == TY_NICK ? 20 : 40;
@@ -4428,7 +4467,10 @@ void handleKeys() {
             }
             continue;
         }
-        if (!g_menuOpen) continue;
+        if (!g_menuOpen) {
+            if (!repeat && box3d::isUseKey(k)) boxw::use();
+            continue;
+        }
         std::vector<Row> r = rows();
         const int n = int(r.size());
         const bool lr = k == VK_LEFT || k == VK_RIGHT || k == VK_NUMPAD4 || k == VK_NUMPAD6;
@@ -4529,18 +4571,19 @@ void updateZoneBlips() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Pause : menu F4 ou boite mystere ouverts pendant une partie. Zombies figes (position bloquee, taches effacees),
+// Pause : menu F4 ouvert pendant une partie. Zombies figes (position bloquee, taches effacees),
 // aucune apparition, minuteries (entre-manches, sortie de zone, apparitions) arretees.
 // ---------------------------------------------------------------------------------------------------------------
 void updatePause(uint64_t t) {
     static uint64_t last = 0;
     const uint64_t dt = last ? t - last : 0;
     last = t;
-    const bool want = playing() && (g_menuOpen || g_boxActive) && !coop::inGame();  // en coop, pas de pause
+    const bool want = playing() && g_menuOpen && !coop::inGame();  // en coop, pas de pause
     if (want) {
         if (g_phase == Phase::Intermission) g_phaseUntil += dt;
         if (g_outSince) g_outSince += dt;
         g_nextSpawn += dt;
+        boxw::shift(dt);  // le menu ouvert arrete aussi le tirage et le delai pour prendre l'arme
         for (Zombie& z : g_z)
             if (!z.dead && !z.frozen && exists(z.ped)) {
                 vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
@@ -4566,9 +4609,8 @@ void updatePause(uint64_t t) {
 // ---------------------------------------------------------------------------------------------------------------
 // Boite mystere : deroulement et animation
 // ---------------------------------------------------------------------------------------------------------------
-// Scene 3D pre-calculee (tools\box-render\render.js) : base_XX = la scene sous la lune, couvercle a l'angle XX ;
-// light_XX / light_loopXX = la seule lumiere de la boite, ajoutee en direct (teinte, intensite, scintillement) ;
-// arme_<type> = la silhouette qui flotte. Meme logique que l'apercu HTML (apercu-boite-mystere\index.html).
+// Mouvement du couvercle et de la lumiere, utilises par box3d_geom.h et box3d_fx.h. La boite s'ouvre seulement dans le
+// monde (box3d_game.h).
 float bhash(double i) {
     const double s = std::sin(i * 12.9898 + 78.233) * 43758.5453;
     return float(s - std::floor(s));
@@ -4583,14 +4625,14 @@ const std::vector<float>& boxBeats() {
     static const std::vector<float> b = [] {
         std::vector<float> v;
         float t = 4600.f, gap = 620.f;
-        while (t < float(kBoxSpin) - 50.f) v.push_back(t), v.push_back(t + 160.f), t += gap, gap *= 0.86f;
+        while (t < float(box3d::kSpinMs) - 50.f) v.push_back(t), v.push_back(t + 160.f), t += gap, gap *= 0.86f;
         return v;
     }();
     return b;
 }
 
-void giveBoxWeapon() {
-    const BoxWeapon w = kBox[g_boxPick];
+void giveBoxWeapon(int pick) {
+    const BoxWeapon w = kBox[pick];
     post([w] {
         const Ped p = me();
         if (!exists(p)) return;
@@ -4602,42 +4644,6 @@ void giveBoxWeapon() {
             notify(fmt(T("%s n'a pas pu \xC3\xAAtre donn\xC3\xA9" "e (voir ZombieMode.log).", "%s could not be given (see ZombieMode.log)."), w.name));
         }
     });
-}
-
-void closeBox() {  // Entree : on prend l'arme, le couvercle claque
-    if (!g_boxActive || g_boxCloseAt > 0 || !g_boxGiven) return;
-    g_boxCloseAt = nowMs();
-    play(S_BOX_CLOSE);
-}
-
-void updateBox(double t) {
-    if (!g_boxActive) return;
-    if (!g_btex.ok) {  // images absentes : l'arme sans l'animation
-        g_boxGiven = true;
-        giveBoxWeapon();
-        g_boxActive = false;
-        return;
-    }
-    const double e = t - g_boxAt;
-    if (g_boxCloseAt > 0 && t - g_boxCloseAt > kBoxClose) { g_boxActive = false; return; }
-    if (g_boxCloseAt <= 0 && g_boxGiven && e > kBoxSpin + kBoxHold) closeBox();
-    if (e < kBoxSpin && t >= g_boxNextSwap) {  // les armes defilent de plus en plus lentement
-        const float k = float(e / kBoxSpin), gap = 70.f + 470.f * std::pow(k, 2.4f);
-        if (e + gap >= kBoxSpin) g_boxModel = kBox[g_boxPick].model;
-        else {
-            int m = g_boxModel;
-            while (m == g_boxModel) m = std::uniform_int_distribution<int>(0, kBoxModels - 1)(g_rng);
-            g_boxModel = m;
-        }
-        g_boxNextSwap = t + gap;
-        playVol(S_BOX_TICK, 0.25f + 0.45f * k);
-    }
-    if (e >= kBoxSpin && !g_boxGiven) {
-        g_boxGiven = true;
-        g_boxModel = kBox[g_boxPick].model;
-        play(S_BOX_WEAPON);
-        giveBoxWeapon();
-    }
 }
 
 float lidAngle(float e, float c) {
@@ -4663,151 +4669,10 @@ float boxFlicker(float e, float rare) {  // ampoule qui faiblit par instants
     if (r < rare) return 0.65f;
     return 0.9f + 0.1f * bhash(q + 3);
 }
-float boxShake(float e, float c) {  // en pixels d'une image de 720 de haut
-    float s = 0;
-    for (float r : kRattles)
-        if (e >= r && e < r + 220.f) s = std::max(s, 4.f * (1.f - (e - r) / 220.f));
-    for (const auto& j : kJerks)
-        if (e >= j[0] && e < j[0] + 200.f) s = std::max(s, 3.5f * (1.f - (e - j[0]) / 200.f));
-    const float sp = float(kBoxSpin);
-    if (e >= sp && e < sp + 700.f) s = std::max(s, 9.f * (1.f - (e - sp) / 700.f));
-    for (float b : boxBeats())
-        if (e >= b && e < b + 110.f) s = std::max(s, 1.2f);
-    if (c >= 230.f && c < 650.f) s = std::max(s, 8.f * (1.f - (c - 230.f) / 420.f));
-    return s;
-}
-
-struct BoxCam { float x, y, s; };  // ou poser une image plein ecran : decalage + agrandissement
 uint32_t boxTint(const float* tint, float strength) {
     auto b = [](float v) { return uint32_t(std::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
     return b(tint[0]) << 24 | b(tint[1]) << 16 | b(tint[2]) << 8 | uint32_t(std::clamp(strength * 128.f, 0.f, 255.f));
 }
-void boxLight(const int* arr, int n, float k, bool wrap, const float* tint, float I, const BoxCam& c, float dy, float alpha) {
-    if (I * alpha <= 0.003f) return;
-    const float fl = std::floor(k);
-    const int a = ((int(fl) % n) + n) % n, b = wrap ? (a + 1) % n : std::min(a + 1, n - 1);
-    const float f = b == a ? 0.f : k - fl;
-    drawImageGlow(arr[a], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * (1.f - f)));
-    if (f > 0.01f) drawImageGlow(arr[b], c.x, c.y + dy * c.s, c.s, c.s, boxTint(tint, I * alpha * f));
-}
-
-// Majuscules (y compris a, e accentues) et lettres espacees d'une espace fine.
-std::string spacedUpper(const std::string& s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (!out.empty()) out += "\xE2\x80\x8A";
-        const unsigned char ch = static_cast<unsigned char>(s[i]);
-        if (ch == 0xC3 && i + 1 < s.size()) {
-            unsigned char n = static_cast<unsigned char>(s[i + 1]);
-            if (n >= 0xA0 && n <= 0xBE && n != 0xB7) n = static_cast<unsigned char>(n - 0x20);
-            out += char(ch), out += char(n), ++i;
-        } else if (ch < 0x80) out += char(std::toupper(ch));
-        else out += char(ch);
-    }
-    return out;
-}
-void drawBoxTitle(float r, float c, int tier, float lb) {
-    float a = bclamp((r - 350.f) / 900.f, 0, 1);
-    if (c >= 0) a *= bclamp(1.f - c / 250.f, 0, 1);
-    if (a <= 0) return;
-    const BoxWeapon& w = kBox[g_boxPick];
-    const float x = 0.075f, dy = (1.f - easeOut(a)) * 8.f / 720.f;
-    txt(spacedUpper(T(kTierName[tier], kTierNameEn[tier])), x, 0.364f + dy, 0.018f, withAlpha(kTierText[tier], a), 0, F_TEXT);
-    drawRect(x, 0.392f + dy, 46.f / 1280.f, 1.f / 720.f, withAlpha(0xC9C4B8FFu, 0.35f * a));
-    txt(w.name, x - 2.f / 1280.f, 0.407f + dy, 0.064f, withAlpha(0xE4DDCCFFu, a), 0, F_SERIF);
-    txt(spacedUpper(T(w.kind, w.kindEn)), x, 0.484f + dy, 0.0195f, withAlpha(0x8A8478FFu, a), 0, F_LIGHT);
-    const float h = bclamp((r - 1500.f) / 600.f, 0, 1) * a;
-    if (h > 0)
-        txt(g_en ? spacedUpper("Enter") + "      take the weapon" : spacedUpper("Entr\xC3\xA9" "e") + "      prendre l\xE2\x80\x99" "arme", 0.5f, 1.f - lb / 2.f - 0.0105f, 0.018f,
-            withAlpha(0x77716AFFu, h), 1, F_TEXT, false);
-}
-
-void drawBox(double t) {
-    if (!g_boxActive || !g_btex.ok) return;
-    const float e = float(t - g_boxAt), c = g_boxCloseAt > 0 ? float(t - g_boxCloseAt) : -1.f, sp = float(kBoxSpin);
-    const int tier = kBox[g_boxPick].tier;
-    const float ang = lidAngle(e, c), ki = (ang - 0.6f) / 99.4f * float(kBoxFrames - 1);
-    const bool settled = e > 2900.f && c < 0;
-    // intensite de la lumiere : filet qui vacille, eclats aux secousses, ouverture, battements de coeur
-    float I;
-    if (e < 1300.f) {
-        I = (0.32f + 0.1f * std::sin(e * 0.013f)) * boxFlicker(e, 0.25f);
-        for (float r : kRattles)
-            if (e >= r) I += 0.55f * std::exp(-(e - r) / 160.f);
-    } else {
-        I = (0.5f + 0.45f * bclamp((ang - 0.6f) / 99.4f, 0, 1)) * boxFlicker(e, 0.05f);
-        for (float b : boxBeats())
-            if (e >= b) I += 0.22f * std::exp(-(e - b) / 150.f);
-        I += 0.04f * std::sin(e * 0.0021f);
-    }
-    float tint[3] = {0.8f, 0.9f, 1.f};
-    if (e >= sp) {  // revelation : la lumiere enfle et prend la couleur de la rarete
-        const float r = e - sp, k = easeInOut(bclamp(r / 800.f, 0, 1));
-        I = (1.f + 0.55f * std::exp(-r / 450.f) + 0.05f * std::sin(e * 0.003f)) * boxFlicker(e, 0.015f);
-        for (int i = 0; i < 3; ++i) tint[i] += (kTierLight[tier][i] - tint[i]) * k;
-    }
-    if (c >= 0) I *= bclamp(1.f - c / 300.f, 0.08f, 1.f);
-
-    // camera : lente avancee + tremblements
-    const float push = 1.f + 0.05f * easeInOut(bclamp(e / (sp + 1500.f), 0, 1));
-    const float sk = boxShake(e, c) / 720.f;
-    const double q = std::floor(t / 16.0);
-    const float sx = (bhash(q) - 0.5f) * 2.f * sk * (9.f / 16.f), sy = (bhash(q + 7) - 0.5f) * 2.f * sk;
-    const BoxCam cam{0.5f - 0.5f * push + sx, 0.56f - 0.56f * push + sy, push};
-
-    // 1. la scene
-    {
-        const int a = std::clamp(int(std::floor(ki)), 0, kBoxFrames - 1);
-        const float f = ki - float(a);
-        drawImage(g_btex.base[a], cam.x, cam.y, cam.s, cam.s, 1.f);
-        if (f > 0.01f && a + 1 < kBoxFrames) drawImage(g_btex.base[a + 1], cam.x, cam.y, cam.s, cam.s, f);
-    }
-    // 2. la lumiere de la boite
-    if (settled) boxLight(g_btex.loop, kBoxLoop, std::fmod((e - 2900.f) / 3600.f * float(kBoxLoop), float(kBoxLoop)), true, tint, I, cam, 0, 1);
-    else boxLight(g_btex.light, kBoxFrames, ki, false, tint, I, cam, 0, 1);
-    // 3. l'arme qui flotte
-    float wa = 0, wy = 0;
-    if (e > 2300.f && c < 200.f) {
-        const float rise = easeOut(bclamp((e - 2300.f) / 1100.f, 0, 1));
-        wa = bclamp((e - 2300.f) / 500.f, 0, 1);
-        wy = (1.f - rise) * 0.09f + std::sin(e * 0.0017f) * 0.004f;
-        if (e < sp) wa *= 0.82f + 0.18f * boxFlicker(e + 999.f, 0.2f);
-        if (c >= 0) wa *= 1.f - c / 200.f, wy -= c / 200.f * 0.03f;
-    }
-    if (wa > 0) {
-        drawImage(g_btex.wep[g_boxModel], cam.x, cam.y + wy * cam.s, cam.s, cam.s, wa);
-        boxLight(&g_btex.lum[g_boxModel], 1, 0, false, tint, I, cam, wy, wa);
-    }
-    // 4. poussiere dans le faisceau
-    if (ang > 5.f) {
-        const float rimY = 0.5f * (0.6159f + 0.674f) - 0.05f;
-        for (int i = 0; i < 45; ++i) {
-            const float dx = bhash(i) - 0.5f, s = 0.6f + 1.6f * bhash(i + 7), v = 0.012f + 0.03f * bhash(i + 31), ph = bhash(i + 5) * 6.28f;
-            float y = std::fmod(bhash(i + 99) - e / 1000.f * v, 1.f);
-            if (y < 0) y += 1.f;
-            const float yy = rimY - y * rimY * 0.95f, spread = 0.13f + (rimY - yy) * 0.12f;
-            const float x = 0.5f + dx * 2.f * spread + std::sin(e * 0.0006f + ph) * 0.01f;
-            const float g = (x - 0.5f) / (spread * 0.9f);
-            const float b = I * std::exp(-g * g) * bclamp((rimY - yy) / 0.06f, 0, 1) * (0.35f + 0.65f * (1.f - y)) * bclamp((ang - 5.f) / 40.f, 0, 1);
-            if (b < 0.02f) continue;
-            const float hh = 2.f * s / 720.f * push, ww = hh * 9.f / 16.f;
-            const uint32_t col = boxTint(tint, 0) & 0xFFFFFF00u;
-            drawRect(cam.x + x * push - ww / 2, cam.y + yy * push - hh / 2, ww, hh, col | uint32_t(std::clamp(b * 0.55f, 0.f, 1.f) * 255.f));
-        }
-    }
-    // 5. grain de pellicule
-    drawImage(g_btex.grain[int(std::fmod(t / 42.0, 4.0))], 0, 0, 1, 1, 1.f);
-    // 6. bandes noires de cinema
-    const float lb = 0.09f * easeInOut(bclamp(e / 700.f, 0, 1)) * (c >= 0 ? 1.f - easeInOut(bclamp((c - 450.f) / 500.f, 0, 1)) : 1.f);
-    if (lb > 0) drawRect(0, 0, 1, lb, 0x000000FFu), drawRect(0, 1.f - lb, 1, lb, 0x000000FFu);
-    // 7. le nom de l'arme
-    if (g_boxGiven) drawBoxTitle(e - sp, c, tier, lb);
-    // 8. fondus d'entree et de sortie
-    float fade = 1.f - bclamp(e / 450.f, 0, 1);
-    if (c >= 0) fade = std::max(fade, bclamp((c - 450.f) / 500.f, 0, 1));
-    if (fade > 0) drawRect(0, 0, 1, 1, withAlpha(0x000000FFu, fade));
-}
-
 void gameOver(const char*) {
     if (g_phase == Phase::GameOver) return;
     if (coop::hostGame()) coop::sendStop(true);
@@ -4827,7 +4692,7 @@ void gameOver(const char*) {
 // invite, chaque zombie est une copie qui suit l'original ; quand l'hote dit qu'un zombie vise ce joueur et qu'il est
 // tout pres, la copie attaque elle-meme (les coups font mal pour de vrai). Les tirs d'un invite sur une copie partent
 // chez l'hote (« j'ai touche le zombie 12, 1 balle dans la tete »), qui retire les PV et annonce la mort a tous ; la
-// prime va a celui qui a tue. Argent, boutique, boite et bonus restent a chaque joueur (la nuke passe par l'hote).
+// prime va a celui qui a tue. Argent, boutique et bonus restent a chaque joueur ; la boite 3D est commune, un seul acheteur a la fois (la nuke passe par l'hote).
 // Un joueur mort revient a la manche suivante ; la partie est perdue quand tout le monde est a terre.
 // ---------------------------------------------------------------------------------------------------------------
 namespace coop {
@@ -4983,6 +4848,7 @@ void joinLobby(const std::string& code) {
     }
     clearMates();
     g_game = false;
+    boxw::joined();
     status(fmt(T("Connexion \xC3\xA0 %s\xE2\x80\xA6", "Connecting to %s\xE2\x80\xA6"), net::ipText(inv.ip).c_str()));
 }
 
@@ -5586,6 +5452,7 @@ void onState(int from, const std::vector<uint8_t>& d) {
 
 // ---- messages fiables ----
 void onData(int from, const std::vector<uint8_t>& d) {
+    if (boxw::onData(from, d)) return;
     net::Reader r(d);
     const uint8_t type = r.u8();
     switch (type) {
@@ -5731,6 +5598,7 @@ void onEvent(net::Event& e, uint64_t t) {
     }
     case net::Event::Leave: {
         const std::string n = nameOf(e.from);
+        boxw::playerLeft(e.from);  // hote : son tirage se ferme, sans arme ; sa place peut resservir
         deletePuppet(g_mates[e.from]);
         g_mates[e.from] = Mate{};
         status(fmt(T("%s est parti.", "%s left."), n.c_str()));
@@ -5864,6 +5732,13 @@ void drawTeam() {
 
 }  // namespace coop
 
+#include "box3d_load.h"
+#include "box3d_arms.h"
+#include "box3d_ui.h"
+#include "box3d_weapon.h"
+#include "box3d_fx.h"
+#include "box3d_game.h"
+
 // ---------------------------------------------------------------------------------------------------------------
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
 // Au demarrage, si ces images sont encore les blocs, il lance ZombieMode\outils\vrais-modeles.ps1 -Auto en
@@ -5901,8 +5776,9 @@ void start() {
         const auto base = box + L"arme_" + std::wstring(n, n + strlen(n));
         real += hasModelTag(base + L".png") && hasModelTag(base + L"_lum.png");
     }
-    if (real == kBoxModels) {
-        logf("vrais modeles : les %d armes de la boite sont deja les vraies", real);
+    const int real3d = box3d::armFiles(g_dir + L"\\ZombieMode\\boite3d");
+    if (real == kBoxModels && real3d == kBoxModels) {
+        logf("vrais modeles : les %d armes de la boite sont deja les vraies, en image et en 3D", real);
         return;
     }
     const std::string etat = readAll(tools + L"vrais-modeles.etat");
@@ -5931,8 +5807,8 @@ void start() {
     }
     CloseHandle(pi.hThread);
     g_renderProcess.store(pi.hProcess);
-    logf("vrais modeles : %d/%d armes reelles, rendu lance en arriere-plan ("
-         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels);
+    logf("vrais modeles : %d/%d images, %d/%d armes 3D ; le reste se fait en arriere-plan ("
+         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels, real3d, kBoxModels);
 }
 
 }  // namespace realmodels
@@ -5941,6 +5817,7 @@ void mainFiber() {
     logf("fibre principale demarree (ViceHook %06X, jeu %u)", getHookVersion(), getGameVersion());
     cine::recover();
     blackout::recover();
+    boxw::recover();  // rechargement en pleine partie : retire la boite restee, rend les modeles
     realmodels::start();  // deja fait par ViceHookOnLoad, sauf avec un ViceHook.dll sans cet appel
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
     bool sweepDue = false;
@@ -6016,7 +5893,7 @@ void mainFiber() {
                 }
             }
             updatePause(t);
-            updateBox(nowMs());
+            boxw::frame(t);
             if (g_phase == Phase::Wave) trackHits();
             if (playing()) updateBonuses();
             if (running()) temper::guard(t);
@@ -6055,10 +5932,6 @@ void mainFiber() {
         drawHud();
         if (cine::on()) blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         else coop::drawTeam();
-        if (g_boxActive) {
-            drawBox(nowMs());
-            blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-        }
         if (g_menuOpen) {
             drawMenu();
             blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
