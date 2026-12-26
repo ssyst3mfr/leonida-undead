@@ -50,12 +50,12 @@
 > - GTA VI et ses noms sont des marques de **Rockstar Games / Take-Two Interactive**. Ce projet **n'est ni affilié, ni
 >   approuvé, ni sponsorisé** par eux. Si tu aimes GTA VI, soutiens ceux qui l'ont fait : achète le jeu.
 
-## ▶ Gameplay preview · Aperçu en jeu
+## ▶ Trailer · Bande-annonce
 
-https://github.com/user-attachments/assets/5b10b824-475d-4aa5-aba6-98a068305d4f
+https://github.com/user-attachments/assets/82774a92-85e0-446d-b720-2a18193436a0
 
 <p align="center">
-  <sub>Recorded on an earlier test build (French interface, extra test menu). · Enregistré sur une version de test antérieure (interface en français, menu de test).</sub>
+  <sub>3D scenes made for this trailer, with the mod’s real menus: not in-game footage. · Scènes 3D faites pour cette bande-annonce, avec les vrais menus du mod : ce ne sont pas des images du jeu.</sub>
 </p>
 
 
@@ -71,7 +71,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 <p align="center">
   <img src="docs/images/features.jpg" alt="What is inside: rounds, special rounds, 4 maps, shop, mystery box, power-ups, co-op, Blackout, damage numbers" width="100%">
-  <br><sub>Illustrations made for this page from our own 3D scenes: nothing comes from the game. For real footage, watch the gameplay preview above.</sub>
+  <br><sub>Illustrations made for this page from our own 3D scenes: nothing comes from the game.</sub>
 </p>
 
 ### Features
@@ -446,7 +446,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 <p align="center">
   <img src="docs/images/features-fr.jpg" alt="Ce qu’il y a dedans : manches, manches spéciales, 4 cartes, boutique, boîte mystère, bonus, coop, Blackout, dégâts affichés" width="100%">
-  <br><sub>Illustrations faites pour cette page à partir de nos propres décors 3D : rien ne vient du jeu. Pour du vrai jeu, regarde l’aperçu vidéo plus haut.</sub>
+  <br><sub>Illustrations faites pour cette page à partir de nos propres décors 3D : rien ne vient du jeu.</sub>
 </p>
 
 ### Fonctionnalités
