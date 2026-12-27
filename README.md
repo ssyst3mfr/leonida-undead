@@ -56,10 +56,12 @@
 
 ## ▶ Trailer · Bande-annonce
 
-https://github.com/user-attachments/assets/82774a92-85e0-446d-b720-2a18193436a0
+https://github.com/user-attachments/assets/d71e5b9e-57fc-4587-bb77-dff84e98373a
 
 <p align="center">
-  <sub>3D scenes made for this trailer, with the mod’s real menus: not in-game footage. · Scènes 3D faites pour cette bande-annonce, avec les vrais menus du mod : ce ne sont pas des images du jeu.</sub>
+  <b>Trailer made in Blender. Not in-game footage.</b><br>
+  <b>Bande-annonce faite avec Blender. Ce ne sont pas des images du jeu.</b><br>
+  <sub>Motion capture / Capture de mouvement : <a href="https://www.ianxmason.com/100style/">The 100STYLE Dataset - Ian Mason</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), adapted / adaptée · <a href="#credits--crédits">Credits / Crédits</a></sub>
 </p>
 
 
@@ -840,6 +842,7 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
   by classic zombie-survival lobbies; no image, font file or code was taken from any game.
 - Co-op: UDP, UPnP Internet Gateway Device (SSDP discovery, `AddPortMapping`), Crockford Base32 for the invite codes.
   No server, no third-party service.
+- Trailer / Bande-annonce: made in [Blender](https://www.blender.org/). Zombie movements adapted from [The 100STYLE Dataset - Ian Mason](https://www.ianxmason.com/100style/) (Ian Mason, Sebastian Starke, Taku Komura, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); one hairstyle by 04saken (MakeHuman community, CC BY 4.0). Characters built with [MPFB](https://static.makehumancommunity.org/mpfb.html) and MakeHuman assets, scenery and textures from [Poly Haven](https://polyhaven.com/) (CC0).
 - Synthesised sounds: Schroeder reverberator (M. R. Schroeder, 1962), band-pass filter from Robert Bristow-Johnson's *Audio EQ Cookbook*.
 - Microsoft Direct2D, DirectWrite, WIC, XAudio2, X3DAudio, Media Foundation · Node.js · Python, NumPy, Pillow.
 - Fonts: Bahnschrift, Georgia, Impact, Segoe UI, Ink Free (Windows system fonts, not redistributed).
