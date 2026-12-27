@@ -865,5 +865,3 @@ Mod fait par un fan, non commercial, pour le mode histoire (solo ou coop pair à
 <p align="center">
   <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
 </p>
-
-<p align="center"><sub>GTA6-Mods.io: gta6mods-86d55465f46f</sub></p>
