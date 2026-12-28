@@ -60,7 +60,8 @@ int main(int argc, char** argv) {
         g[i].dropRate = 0.2f;
     }
     std::vector<std::vector<net::Event>> got(4);
-    pump({&h, &g[0], &g[1], &g[2]}, 1500, &got);
+    // Un paquet sur cinq est perdu : 1,5 s ne suffisait pas toujours, et la suite lit la place -1.
+    for (int k = 0; k < 20 && !(h.count() == 4 && g[0].connected() && g[1].connected() && g[2].connected()); ++k) pump({&h, &g[0], &g[1], &g[2]}, 500, &got);
     int joins = 0;
     for (auto& e : got[0]) joins += e.kind == net::Event::Join;
     CHECK(joins == 3, "3 arrivees attendues, %d", joins);

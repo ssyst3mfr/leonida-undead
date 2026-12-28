@@ -1,6 +1,7 @@
 LEONIDA UNDEAD - mode zombie pour GTA VI (hors ligne)
 =====================================================
 https://github.com/ssyst3mfr/leonida-undead
+Discord (maps perso, aide / custom maps, help) : https://discord.gg/pPHJhqWk2c
 
 INSTALLATION (VODKA)
   1. Ferme le jeu.
@@ -44,12 +45,12 @@ VRAIS MODELES DES ARMES (automatique)
   Journal : mods\ZombieMode\outils\vrais-modeles.log. Desactiver : real_models=0 dans ZombieMode.ini.
   A la main : jeu ferme, double-clic sur mods\ZombieMode\outils\vrais-modeles.bat.
   Les images en blocs sont copiees dans boite\blocs ; une arme introuvable garde son image en blocs.
-  Les armes 3D : boite3d\undead_arme_*.zdr (environ 110 Mo). Elles viennent de ton jeu : ne les partage pas.
+  Les armes 3D : boite3d\undead_arme_*.zdr (environ 210 Mo avec les couleurs du Pack a Punch, undead_punch_v1_*.zdr). Elles viennent de ton jeu : ne les partage pas.
   Detail : page GitHub.
 
 TOUCHES
   F4                     ouvrir / fermer le menu (modifiable dans ZombieMode.ini)
-  E                      devant la boite mystere : payer, puis prendre l'arme
+  E                      boite mystere, Pack a Punch, atouts, portes : payer ; a maintenir : relever un equipier
   Fleches haut / bas     choisir           Entree   valider
   Echap / Retour arriere revenir           Inser    recharger le mode (touche de ViceHook)
   Ctrl+V                 coller un code d'invitation
@@ -57,7 +58,7 @@ TOUCHES
   Entree, Espace, Echap ou B passent la camera de debut de partie.
 
 COOP (jusqu'a 4 joueurs, pair a pair, sans serveur ni service tiers)
-  Tout le monde doit avoir la v1.8.0 ou plus recente (elle ne se connecte pas aux anciennes versions).
+  Tout le monde doit avoir la v2.0.0 ou plus recente (elle ne se connecte pas aux anciennes versions).
   Hote   : F4 > Parametres du lobby > Creer une partie. Envoie le code d'invitation a tes amis
            (Entree sur un code le copie). Choisis la carte, puis Lancer.
   Invite : F4 > Parametres du lobby > Rejoindre une partie, colle le code (Ctrl+V), Entree.
@@ -66,12 +67,21 @@ COOP (jusqu'a 4 joueurs, pair a pair, sans serveur ni service tiers)
   (ex. Radmin VPN) et utilisez le CODE RADMIN, ou le CODE LOCAL en reseau local.
   Le pare-feu Windows peut demander d'autoriser le jeu : accepte (reseau prive).
 
+MAPS PERSO / CUSTOM MAPS
+  Elles ne sont pas dans ce zip : elles sont partagees sur le Discord, https://discord.gg/pPHJhqWk2c
+  Mets le dossier de la map dans mods\ZombieMode\custom map, sans renommer ses fichiers, puis F4 > Carte perso.
+  En coop, chaque joueur doit avoir la meme map.
+  Creer une map : ouvre "Map maker\map-maker.html" et glisse ton export Blender (.glb) dedans.
+  In English: get maps on the Discord, put the map folder in mods\ZombieMode\custom map, then F4 > Custom map.
+  To make one, open "Map maker\map-maker.html".
+
 SONS
   Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.
   Mets tes propres fichiers WAV (PCM 16 bits) dans mods\ZombieMode\sons :
     bonus_mort_instantanee.wav, bonus_points_doubles.wav, bonus_munitions_max.wav, bonus_nuke.wav,
     premiere_manche.wav (debut de la 1re manche, facultatif),
     boite_musique.wav (quand tu payes la boite, facultatif, environ 6 s),
+    punch_musique.wav et punch_tir.wav (Pack a Punch, facultatifs),
     zombies\*.wav (voix), zombies\cri\*.wav (cris de pres).
 
 DESINSTALLER

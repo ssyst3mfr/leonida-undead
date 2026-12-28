@@ -1,6 +1,9 @@
 using System.Numerics; using System.Text;
 using OpenSix.Core.Archives.Rpf9; using OpenSix.Core.Formats.Gta6; using OpenSix.Core.Formats.Gta6.Port; using OpenSix.Core.Formats.Gtav;
 // boite <dossier du jeu> <dossier source> <dossier de sortie> : fabrique undead_box.zdr et undead_lid.zdr
+// machine <dossier du jeu> <dossier source> <dossier de sortie> : fabrique undead_punch.zdr
+// atouts <dossier du jeu> <dossier source> <dossier de sortie> : fabrique undead_perk_<nom>.zdr
+// carte <dossier du jeu> <dossier source> <dossier de sortie> : fabrique undead_map_<nom>.zdr
 // hotes <dossier du jeu> <liste des archives> : objets du jeu assez grands pour servir d'hotes
 if (args.Length < 3) { Console.Error.WriteLine("usage : boite <jeu> <source> <sortie> | hotes <jeu> <archives.txt>"); return 1; }
 string game = args[1];
@@ -46,4 +49,7 @@ if (args[0] == "boite")
     // l'origine du couvercle passe de la charniere au centre du bas
     Boite.Make(args[2], args[3], "couvercle", "undead_lid", new(0, .418f, .07f), CollisionBound.Block(new(-.85f, -.42f, .05f), new(.85f, .42f, .25f), Wood), donors);
 }
+if (args[0] == "machine") Machine.Make(args[2], args[3], Gta6ObjectDonors.Load(game, keys));
+if (args[0] == "atouts") Atouts.Make(args[2], args[3], Gta6ObjectDonors.Load(game, keys));
+if (args[0] == "carte") Carte.Make(args[2], args[3], Gta6ObjectDonors.Load(game, keys));
 return 0;

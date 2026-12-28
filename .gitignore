@@ -27,3 +27,14 @@ assets/boite-models/
 *.blend1
 # musique de la boite : son tiers, jamais dans le depot
 assets/sons/boite_musique.wav
+assets/sons/punch_musique.wav
+assets/sons/punch_tir.wav
+
+# machines : noms, logos et textures d'une autre licence, dans le zip mais jamais dans le depot
+assets/perks3d/*.zdr
+assets/perks3d/*.png
+assets/punch3d/*.zdr
+
+# grande carte convertie, usage prive : jamais publiee
+assets/theatre3d/
+tools/theatre3d/

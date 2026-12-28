@@ -3,7 +3,7 @@
 #   ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
-import hashlib, os, re, shutil, struct, sys, zipfile
+import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_MODEL_TAG = b'leonida-undead:user-model'  # marqueur PNG ecrit par tools\box-render\render.js --models
@@ -119,12 +119,33 @@ def check_zdr(path):
 
 def stage_box3d(folder, dst):
     os.makedirs(dst)
-    for f in BOX3D_FILES:
+    stage_models(folder, BOX3D_FILES, dst)
+
+
+def stage_models(folder, files, dst):
+    for f in files:  # jamais les undead_arme_*.zdr ni undead_punch_v1_*.zdr, faits chez le joueur avec les modeles de son jeu
         err = check_zdr(os.path.join(folder, f))
         if err:
             sys.exit(err)
         shutil.copy2(os.path.join(folder, f), dst)
-    # jamais les undead_arme_*.zdr, faits chez le joueur avec les modeles de son jeu
+
+
+# machines et salle de test ; le nom et le look des machines sont d'une autre licence : dans le zip par choix de Theo, jamais dans le depot
+EXTRA3D = [('punch3d', ['undead_punch.zdr'])] + [('perks3d', ['undead_perk_%s.zdr' % n for n in ('juggernog', 'speedcola', 'doubletap', 'quickrevive')])] + \
+          [('carte3d', ['undead_map_%s.zdr' % n for n in ('dalle', 'mur4', 'mur12', 'tuyaux', 'cadre', 'pilier', 'caisses', 'lampe', 'banc')])]
+
+
+def stage_extra(dst):
+    for folder, files in EXTRA3D:
+        stage_models(os.path.join(ROOT, 'assets', folder), files, os.path.join(dst, 'boite3d'))
+    for n in ('juggernog', 'speedcola', 'doubletap', 'quickrevive'):
+        shutil.copy2(os.path.join(ROOT, 'assets', 'perks3d', 'perk_%s.png' % n), os.path.join(dst, 'ui'))
+
+
+def check_maps(stage):
+    """Aucune carte perso dans l'archive : elles sont partagees a part, par leurs auteurs."""
+    bad = [f for _, _, fs in os.walk(stage) for f in fs if f.lower().endswith('.dat') or 'kino' in f.lower()]
+    return 'carte perso dans la release : ' + ', '.join(bad) if bad else None
 
 
 def main():
@@ -149,6 +170,9 @@ def main():
     stage_box3d(BOX3D_DIR, os.path.join(dst, 'ZombieMode', 'boite3d'))
     # interface : images faites par tools\uibake.cpp (rien du jeu)
     shutil.copytree(os.path.join(ROOT, 'assets', 'ui'), os.path.join(dst, 'ZombieMode', 'ui'))
+    stage_extra(os.path.join(dst, 'ZombieMode'))
+    os.makedirs(os.path.join(stage, 'Map maker'))
+    subprocess.run(['node', os.path.join(ROOT, 'tools', 'convertisseur', 'assembler.js'), os.path.join(stage, 'Map maker', 'map-maker.html')], check=True)
     # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
     os.makedirs(os.path.join(dst, 'ZombieMode', 'outils'))
     for f in PLAYER_TOOLS:
@@ -175,6 +199,9 @@ def main():
                      ('third_party/LICENSE-LuzLink', 'LuzLink-LICENSE.txt'), ('third_party/LICENSE-VISE', 'VISE-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
+    err = check_maps(stage)
+    if err:
+        sys.exit(err)
     zp = os.path.join(out, name + '.zip')
     with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for base, _, files in os.walk(stage):

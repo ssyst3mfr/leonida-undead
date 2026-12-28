@@ -39,6 +39,7 @@ struct Arm {
     bool shown = false;
 };
 Arm g_arms[kBoxModels];
+int g_busyArm = -1;  // arme que montre la machine Pack a Punch : la boite n'y touche pas
 
 std::wstring armPath(const std::wstring& dir, int i) {
     const char* n = kBoxModel[i];
@@ -78,7 +79,7 @@ bool createArm(int i, Vector3 at, std::string* why) {  // worker ; la case est p
 
 void hideArms(int but = -1) {
     for (int i = 0; i < kBoxModels; ++i)
-        if (i != but && g_arms[i].shown) {
+        if (i != but && i != g_busyArm && g_arms[i].shown) {
             g_arms[i].shown = false;
             if (exists(g_arms[i].obj)) vh::invoke<void>(id::SET_ENTITY_VISIBLE, g_arms[i].obj, FALSE);
         }

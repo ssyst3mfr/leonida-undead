@@ -26,7 +26,7 @@ int main() {
     for (int h = 0; h < 12; ++h) {              // cap du joueur
         for (int g = 0; g < 12; ++g) {          // ou est la camera du jeu autour de lui
             for (const float radius : {150.f, 200.f, 275.f}) {
-                for (const float skyT : {2.2f, 9.f}) {  // chargement court ou long
+                for (const float skyT : {2.2f, 9.f, 29.f, 33.f, 70.f}) {  // chargement court, long, tres long
                     Path p = start(head, float(h) * kPi / 6.f - kPi, radius);
                     float top[kSamples] = {};
                     top[5] = 48.f, top[6] = 30.f, top[20] = 12.f;  // une grue, un immeuble

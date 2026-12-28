@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
+  <a href="https://discord.gg/pPHJhqWk2c" title="Join the Discord"><img src="docs/images/button-discord-en.png" alt="Join the Discord" width="49%"></a> <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
 </p>
 
 <p align="center">
@@ -85,10 +85,14 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 | | |
 |---|---|
 | **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers) whose health never goes up; it always ends with a Full Ammo. |
-| **Zones** | Pick an arena: **Prison**, **Junkyard**, **Port Area** or **Zoo**, or add your own in `zones.txt`. Each map shows its difficulty: at the Zoo (medium), zombies spawn closer to you. You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
+| **Zones** | Pick an arena: **Prison**, **Junkyard**, **Port Area** or **Zoo**, the **Test Room** (a small closed room in the sky), or add your own in `zones.txt`. Each map shows its difficulty: at the Zoo (medium), zombies spawn closer to you. You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
 | **Intro** | No loading screen: the camera dives from the sky to your character, flies a full circle around the zone, comes back to you, and the first round starts. **Enter**, **Space** or **Esc** skips it. |
+| **Start** | You start every map with a Klose K17 pistol. |
 | **Shop** | Melee weapons, real in-game firearms (Klose K17, Duke 556, Hauners H-AT…), Molotovs, grenades, ammo, healing, max-health and speed upgrades. A weapon you own refills at half price. |
 | **Mystery box** | A real 3D chest standing in each of the four maps, marked on the map. Walk up to it and press **E**: $1,500, once every 5 rounds. It rattles, opens, the weapons cycle above it in 3D, and yours stays in the air for 12 seconds: press **E** again to take it. The colour of its name gives the rarity: *Common*, *Rare*, *Cursed* or *Demonic*. In co-op everyone sees the same draw. No box on zones you add yourself. |
+| **Weapon upgrade** | The **Pack a Punch** machine stands in every map. Walk up to it with a gun in your hands and press **E**: for $5,000 the gun goes in, and comes back multicoloured with **double damage**. Once per gun. |
+| **Perks** | Four machines, one purchase each per game, their icons stay on screen: **Juggernog** (1.5× health, $2,500), **Speedcola** (reload twice as fast, $3,000), **Double Tap** (1.5× damage, $2,000), **Quick Revive** ($1,500: a second life when you play alone, teammates revived twice as fast in co-op). |
+| **Custom maps** | Play maps made by the community, with paid doors, wall weapons and their own zombie spawns, or make yours in Blender. Get them on the [Discord](https://discord.gg/pPHJhqWk2c). See [Custom maps](#custom-maps). |
 | **Power-ups** | Each kill has a small chance (4%, configurable) to drop one: **Instant Kill** (one bullet kills, 30 s), **Double Cash** (2× money per kill, 60 s), **Full Ammo** (all weapons full), **Nuke** (every zombie bursts into flames). Keep them and use them when you want from the *Power-ups* menu. |
 | **Atmosphere** | Forced night, no wanted level, NPCs and traffic cleared around you, 3D positional zombie voices (XAudio2 / X3DAudio). |
 | **Blackout** | An option for every map, in the F4 menu: street lights, signs, windows, interiors and car lights are all out. Only the moon, muzzle flashes, fire and your flashlight are left. In co-op the host decides. |
@@ -157,7 +161,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 ### Installation
 
-1. Download **`LeonidaUndead-v1.8.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v2.0.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist).
@@ -175,7 +179,8 @@ vodka\
    ├─ ZombieMode.ini
    └─ ZombieMode\
       ├─ boite\      (weapon images, used until the 3D weapons are ready)
-      ├─ boite3d\    (mystery box 3D models)
+      ├─ boite3d\    (3D models: mystery box, machines, test room)
+      ├─ custom map\ (the maps you add)
       ├─ sons\       (sounds)
       ├─ ui\         (menu and HUD images)
       └─ zones.txt
@@ -266,7 +271,7 @@ installed in Windows, and the SHA-256 of each download is checked):
 The new images replace `arme_<name>.png` / `arme_<name>_lum.png` in `mods\ZombieMode\boite\`, and the original block
 images are copied into `boite\blocs\`. If the game, a model or the render fails, the weapon keeps its block image.
 After a mod update (which brings the block images back), the mod renders them again by itself. To undo, copy `boite\blocs\*` back into
-`boite\`. The 3D weapons are the 12 `undead_arme_*.zdr` files in `boite3d\` (about 110 MB); a weapon that has none keeps its image.
+`boite\`. The 3D weapons are the 12 `undead_arme_*.zdr` files in `boite3d\` (about 110 MB), and their upgraded colours the 12 `undead_punch_v1_*.zdr` (about 100 MB); a weapon that has none keeps its image.
 These images and models come from the game: keep them for yourself, do not share them.
 
 #### What the mod runs on your PC (transparency)
@@ -297,6 +302,22 @@ that downloads programs is also what malware does. Here is exactly what happens,
 
 **Uninstall:** delete `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder. Keep `ViceHook.dll` if you use other mods.
 
+### Custom maps
+
+**Where to get them:** maps are not in the zip and not on this page. The community shares them on the **[Discord server](https://discord.gg/pPHJhqWk2c)**,
+in the custom maps channel, including classic zombies maps.
+
+<p align="center">
+  <a href="https://discord.gg/pPHJhqWk2c" title="Join the Discord"><img src="docs/images/button-discord-en.png" alt="Join the Discord" width="49%"></a>
+</p>
+
+**Install a map:** put its folder in `mods\ZombieMode\custom map\`, with all its files (`.dat` and `.zdr`), names unchanged, then
+**F4** → **Custom map**. The line only shows when there is at least one map. In co-op every player needs the same map.
+
+**Make a map:** the zip has `Map maker\map-maker.html`. Double-click it: it opens in your browser, works offline and sends nothing. Drop
+a Blender export (`.glb`) in it and it gives you the finished map in a zip. The page lists the names to give your objects and
+has a sample map to start from. Use models you made yourself or have the right to share.
+
 ### Co-op (up to 4 players, peer to peer)
 
 <p align="center">
@@ -313,12 +334,12 @@ no matchmaking, no STUN. The host's PC runs the game and the other players conne
    to the zone together.
 
 What is shared: the rounds, the zombies (the host's PC decides where they go and how much health they have), who
-killed what, and everyone's position, health and weapon. Each player keeps their own money, shop, mystery box and
-power-ups (a **Nuke** hits every zombie for everybody). A player who dies is out until the next round, then comes
-back. The game is over when the whole team is down. In co-op the menu does not pause the game.
+killed what, and everyone's position, health and weapon. Each player keeps their own money, shop, machines and
+power-ups (a **Nuke** hits every zombie for everybody). A teammate can revive a downed player: stand
+next to them and hold **E** (4 seconds). Otherwise they come back at the next round. The game is over when the whole team is down. In co-op the menu does not pause the game.
 
 Since v1.7.0, remote players and zombies walk to their real position with the game's own animations, and positions are smoothed
-to hide connection hiccups. **Everyone needs v1.8.0 or newer**: it cannot connect to older versions. You do not see the other players aim,
+to hide connection hiccups. **Everyone needs v2.0.0 or newer**: it cannot connect to older versions. You do not see the other players aim,
 shoot, jump or crouch yet.
 
 **If your friends cannot connect:**
@@ -380,6 +401,7 @@ All sounds are in `mods\ZombieMode\sons\`. To replace one, put a WAV file (PCM 1
 | `bonus_mort_instantanee.wav`, `bonus_points_doubles.wav`, `bonus_munitions_max.wav`, `bonus_nuke.wav` | a power-up is used |
 | `premiere_manche.wav` | first round starts (optional) |
 | `boite_musique.wav` | you pay the mystery box (optional; replaces `boite_ouverture.wav`, about 6 s) |
+| `punch_musique.wav` / `punch_tir.wav` | a gun goes into the Pack a Punch / an upgraded gun fires (optional) |
 
 ### Building from source
 
@@ -449,7 +471,7 @@ them, for example `py tools\make_readme_images.py banner hud`.
 </p>
 
 <p align="center">
-  <a href="https://ko-fi.com/ssyst3m" title="Tu veux me soutenir ? Paie-moi un café"><img src="docs/images/button-support-fr.png" alt="Tu veux me soutenir ? Paie-moi un café" width="49%"></a>
+  <a href="https://discord.gg/pPHJhqWk2c" title="Rejoins le Discord"><img src="docs/images/button-discord-fr.png" alt="Rejoins le Discord" width="49%"></a> <a href="https://ko-fi.com/ssyst3m" title="Tu veux me soutenir ? Paie-moi un café"><img src="docs/images/button-support-fr.png" alt="Tu veux me soutenir ? Paie-moi un café" width="49%"></a>
 </p>
 
 **Leonida Undead** transforme le mode histoire de GTA VI en jeu de survie : la nuit tombe, la police disparaît, les
@@ -469,10 +491,14 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 | | |
 |---|---|
 | **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres) dont la vie ne monte jamais ; elle finit toujours par un Munitions max. |
-| **Zones** | Tu choisis une arène : **Prison**, **Junkyard**, **Zone Portuaire** ou **Zoo**, ou les tiennes dans `zones.txt`. Chaque carte affiche sa difficulté : au Zoo (moyen), les zombies apparaissent plus près de toi. Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
+| **Zones** | Tu choisis une arène : **Prison**, **Junkyard**, **Zone Portuaire** ou **Zoo**, la **Test Room** (petite salle fermée dans le ciel), ou les tiennes dans `zones.txt`. Chaque carte affiche sa difficulté : au Zoo (moyen), les zombies apparaissent plus près de toi. Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
 | **Intro** | Pas d'écran de chargement : la caméra plonge du ciel jusqu'à ton personnage, fait un tour complet de la zone, revient à toi, et la première manche commence. **Entrée**, **Espace** ou **Échap** la passe. |
+| **Départ** | Tu commences toutes les cartes avec un pistolet Klose K17. |
 | **Boutique** | Armes blanches, vraies armes du jeu (Klose K17, Duke 556, Hauners H-AT…), cocktails Molotov, grenades, munitions, soins, santé max et vitesse. Une arme déjà achetée se recharge à moitié prix. |
 | **Boîte mystère** | Un vrai coffre en 3D, posé dans chacune des quatre cartes et marqué sur la carte. Va le voir et appuie sur **E** : 1 500 $, une fois toutes les 5 manches. Il tremble, s'ouvre, les armes défilent au-dessus en 3D, et la tienne reste en l'air 12 secondes : appuie encore sur **E** pour la prendre. La couleur de son nom donne la rareté : *Ordinaire*, *Rare*, *Maudite* ou *Démoniaque*. En coop, tout le monde voit le même tirage. Pas de boîte dans les zones que tu ajoutes toi-même. |
+| **Amélioration d'arme** | La machine **Pack a Punch** est dans toutes les cartes. Va la voir avec une arme à feu en main et appuie sur **E** : pour 5 000 $, l'arme entre dans la machine et ressort multicolore, avec des **dégâts doublés**. Une fois par arme. |
+| **Atouts** | Quatre machines, un seul achat chacune par partie, leurs icônes restent à l'écran : **Juggernog** (vie ×1,5, 2 500 $), **Speedcola** (rechargement deux fois plus rapide, 3 000 $), **Double Tap** (dégâts ×1,5, 2 000 $), **Quick Revive** (1 500 $ : une deuxième vie en solo, équipiers relevés deux fois plus vite en coop). |
+| **Maps perso** | Joue aux maps de la communauté, avec portes à acheter, armes murales et leurs propres apparitions de zombies, ou crée la tienne dans Blender. Elles sont sur le [Discord](https://discord.gg/pPHJhqWk2c). Voir [Maps perso](#maps-perso). |
 | **Bonus** | Chaque zombie tué a une petite chance (4 %, réglable) d'en laisser un : **Mort instantanée** (une balle suffit, 30 s), **Points doublés** (argent ×2 par zombie, 60 s), **Munitions max** (toutes les armes pleines), **Nuke** (tous les zombies prennent feu). Tu les gardes et tu les utilises quand tu veux depuis *Mes bonus*. |
 | **Ambiance** | Nuit forcée, aucun avis de recherche, PNJ et circulation retirés autour de toi, voix des zombies en 3D (XAudio2 / X3DAudio). |
 | **Blackout** | Une option pour toutes les cartes, dans le menu F4 : lampadaires, enseignes, fenêtres, intérieurs et phares sont éteints. Il ne reste que la lune, les tirs, le feu et ta lampe. En coop, c'est l'hôte qui décide. |
@@ -541,7 +567,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v1.8.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v2.0.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas).
@@ -561,7 +587,8 @@ vodka\
    ├─ ZombieMode.ini
    └─ ZombieMode\
       ├─ boite\      (images des armes, en attendant les armes 3D)
-      ├─ boite3d\    (modèles 3D de la boîte mystère)
+      ├─ boite3d\    (modèles 3D : boîte mystère, machines, salle de test)
+      ├─ custom map\ (les maps que tu ajoutes)
       ├─ sons\       (sons)
       ├─ ui\         (images du menu et du HUD)
       └─ zones.txt
@@ -658,7 +685,7 @@ Tu peux aussi l'indiquer toi-même :
 Les nouvelles images remplacent `arme_<nom>.png` / `arme_<nom>_lum.png` dans `mods\ZombieMode\boite\`, et les images
 en blocs d'origine sont copiées dans `boite\blocs\`. Si le jeu, un modèle ou le rendu échoue, l'arme garde son image
 en blocs. Après une mise à jour du mod (qui remet les images en blocs), le mod les refait tout seul. Pour revenir en arrière, recopie
-`boite\blocs\*` dans `boite\`. Les armes 3D sont les 12 fichiers `undead_arme_*.zdr` de `boite3d\` (environ 110 Mo) ; une arme qui n'en a
+`boite\blocs\*` dans `boite\`. Les armes 3D sont les 12 fichiers `undead_arme_*.zdr` de `boite3d\` (environ 110 Mo), et leurs couleurs améliorées les 12 `undead_punch_v1_*.zdr` (environ 100 Mo) ; une arme qui n'en a
 pas garde son image. Ces images et modèles viennent du jeu : garde-les pour toi, ne les partage pas.
 
 #### Ce que le mod lance sur ton PC (transparence)
@@ -692,6 +719,23 @@ tu puisses le vérifier toi-même.
 
 **Désinstaller :** supprime `ZombieMode.asi`, `ZombieMode.ini` et le dossier `ZombieMode`. Garde `ViceHook.dll` si tu as d'autres mods.
 
+### Maps perso
+
+**Où les trouver :** les maps ne sont ni dans le zip, ni sur cette page. La communauté les partage sur le **[serveur Discord](https://discord.gg/pPHJhqWk2c)**,
+dans le salon des maps perso, y compris des maps zombies classiques.
+
+<p align="center">
+  <a href="https://discord.gg/pPHJhqWk2c" title="Rejoins le Discord"><img src="docs/images/button-discord-fr.png" alt="Rejoins le Discord" width="49%"></a>
+</p>
+
+**Installer une map :** mets son dossier dans `mods\ZombieMode\custom map\`, avec tous ses fichiers (`.dat` et `.zdr`), sans les
+renommer, puis **F4** → **Carte perso**. La ligne n'apparaît que s'il y a au moins une map. En coop, chaque joueur doit avoir la même.
+
+**Créer une map :** le zip contient `Map maker\map-maker.html`. Double-clique dessus : il s'ouvre dans ton navigateur, marche hors
+ligne et n'envoie rien. Glisse un export Blender (`.glb`) dedans et il te rend la map finie dans un zip. La page donne les noms à
+mettre sur tes objets et une map d'exemple pour démarrer (bouton FR en haut à droite). Utilise des modèles faits par toi ou que tu as
+le droit de partager.
+
 ### Coop (jusqu'à 4 joueurs, pair à pair)
 
 <p align="center">
@@ -710,12 +754,12 @@ directement.
    tous les joueurs partent ensemble dans la zone.
 
 Ce qui est partagé : les manches, les zombies (le PC de l'hôte décide où ils vont et combien de vie ils ont), qui a tué
-quoi, et la position, la vie et l'arme de chacun. Chaque joueur garde son argent, sa boutique, sa boîte mystère et ses
-bonus (une **Nuke** touche tous les zombies pour tout le monde). Un joueur mort est hors jeu jusqu'à la manche suivante,
-puis il revient. La partie est perdue quand toute l'équipe est à terre. En coop, le menu ne met pas le jeu en pause.
+quoi, et la position, la vie et l'arme de chacun. Chaque joueur garde son argent, sa boutique, ses machines et ses
+bonus (une **Nuke** touche tous les zombies pour tout le monde). Un équipier peut relever un joueur à terre : se mettre à côté
+et maintenir **E** (4 secondes). Sinon, il revient à la manche suivante. La partie est perdue quand toute l'équipe est à terre. En coop, le menu ne met pas le jeu en pause.
 
 Depuis la v1.7.0, les autres joueurs et les zombies marchent vers leur vraie position avec les animations du jeu, et les positions sont
-lissées pour cacher les à-coups de la connexion. **Tout le monde doit avoir la v1.8.0 ou plus récente** : elle ne se connecte pas aux
+lissées pour cacher les à-coups de la connexion. **Tout le monde doit avoir la v2.0.0 ou plus récente** : elle ne se connecte pas aux
 anciennes. On ne voit pas encore les autres joueurs viser, tirer, sauter ou s'accroupir.
 
 **Si tes amis n'arrivent pas à se connecter :**
@@ -778,6 +822,7 @@ Tous les sons sont dans `mods\ZombieMode\sons\`. Pour en remplacer un, mets-y un
 | `bonus_mort_instantanee.wav`, `bonus_points_doubles.wav`, `bonus_munitions_max.wav`, `bonus_nuke.wav` | un bonus est utilisé |
 | `premiere_manche.wav` | début de la première manche (facultatif) |
 | `boite_musique.wav` | tu payes la boîte mystère (facultatif ; remplace `boite_ouverture.wav`, environ 6 s) |
+| `punch_musique.wav` / `punch_tir.wav` | une arme entre dans le Pack a Punch / une arme améliorée tire (facultatif) |
 
 ### Compiler soi-même
 
@@ -866,5 +911,5 @@ Mod fait par un fan, non commercial, pour le mode histoire (solo ou coop pair à
 </p>
 
 <p align="center">
-  <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
+  <a href="https://discord.gg/pPHJhqWk2c" title="Join the Discord"><img src="docs/images/button-discord-en.png" alt="Join the Discord" width="49%"></a> <a href="https://ko-fi.com/ssyst3m" title="You want to support me? Buy me a coffee"><img src="docs/images/button-support-en.png" alt="You want to support me? Buy me a coffee" width="49%"></a>
 </p>

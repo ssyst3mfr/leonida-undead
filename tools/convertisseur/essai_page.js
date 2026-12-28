@@ -1,0 +1,14 @@
+// Ouvre la page en file:// dans un Chromium sans fenetre, convertit un .glb, recupere le zip. node essai_page.js <navigateur.exe> <page.html> <map.glb> <dossier vide> <port>
+const { spawn } = require('child_process'), fs = require('fs'), path = require('path'), [, , exe, page, glb, dir, port] = process.argv, wait = t => new Promise(r => setTimeout(r, t));
+(async () => {
+  const p = spawn(exe, ['--headless=new', '--no-first-run', '--remote-debugging-port=' + port, '--user-data-dir=' + path.resolve(dir, 'profil'), '--window-size=1200,1500', 'about:blank'], { stdio: 'ignore' }); let code = 1;
+  try {
+    let t; for (let i = 0; i < 60 && !t; i++) { await wait(250); try { t = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === 'page'); } catch { } }
+    const ws = new WebSocket(t.webSocketDebuggerUrl), P = new Map(); let id = 0; await new Promise(r => ws.onopen = r); ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) P.get(m.id)(m.result || m); else if (m.method === 'Runtime.exceptionThrown' || m.method === 'Log.entryAdded') console.log('CONSOLE', JSON.stringify(m.params).slice(0, 400)); };
+    const c = (method, params = {}) => new Promise(r => { P.set(++id, r); ws.send(JSON.stringify({ id, method, params })); }), ev = async x => (await c('Runtime.evaluate', { expression: x, returnByValue: true, awaitPromise: true })).result.value;
+    await c('Page.enable'); await c('Runtime.enable'); await c('Log.enable'); await c('DOM.enable'); await c('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: path.resolve(dir) }); await c('Page.navigate', { url: 'file:///' + path.resolve(page).replace(/\\/g, '/') }); await wait(900); console.log(await ev('location.protocol'));
+    await ev(`document.getElementById('sample').click()`); await wait(1500); const doc = await c('DOM.getDocument'), n = await c('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '#file' }); await c('DOM.setFileInputFiles', { nodeId: n.nodeId, files: [path.resolve(glb)] }); await ev(`document.getElementById('name').value='Sample map';document.getElementById('go').click()`);
+    const t0 = Date.now(); while (await ev('busy') && Date.now() - t0 < 50000) await wait(100); console.log('converti en', Date.now() - t0, 'ms'); await wait(1200); console.log(await ev(`document.getElementById('news').innerText+'\\n'+document.getElementById('sum').innerText`));
+    const s = await c('Page.captureScreenshot', { captureBeyondViewport: true }); fs.writeFileSync(path.join(dir, 'page.png'), Buffer.from(s.data, 'base64')); await c('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true }); console.log('debordement mobile', await ev('document.documentElement.scrollWidth-innerWidth')); code = 0; await c('Browser.close');
+  } catch (e) { console.log(e); } finally { await wait(300); p.kill(); process.exit(code); }
+})();

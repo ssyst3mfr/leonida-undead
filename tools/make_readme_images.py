@@ -42,6 +42,7 @@ JOBS = [
     ('download', 'button-download', 1000, 250, 'button', 'en fr', None),
     ('star', 'button-star', 1000, 250, 'button', 'en fr', None),
     ('support', 'button-support', 1000, 250, 'button', 'en fr', None),
+    ('discord', 'button-discord', 1000, 250, 'button', 'en fr', None),
 ]
 
 # ---------------------------------------------------------------------------------------------- boite mystere

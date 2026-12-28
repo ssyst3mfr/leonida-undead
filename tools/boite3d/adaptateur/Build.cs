@@ -3,7 +3,7 @@ using OpenSix.Core.Archives.Rpf9; using OpenSix.Core.Formats.Gta6; using OpenSix
 static class Boite
 {
     // image brute BGRA : largeur, hauteur (u32) puis pixels
-    static Texture Image(string path, string name, TextureFormat f)
+    public static Texture Image(string path, string name, TextureFormat f)
     {
         var b = File.ReadAllBytes(path); int w = BitConverter.ToInt32(b, 0), h = BitConverter.ToInt32(b, 4);
         return TextureEncoder.Encode(name, w, h, b.AsSpan(8), f, BitOperations.Log2((uint)Math.Max(w, h)) + 1);
@@ -34,6 +34,10 @@ static class Boite
         var log = new List<string>();
         var built = Gta6ObjectModel.Build(zdrName, d, bound, n => tex.GetValueOrDefault(n), donors, log);
         log.ForEach(Console.WriteLine);
+        Write(zdrName, outDir, built);
+    }
+    public static void Write(string zdrName, string outDir, Gta6ObjectModel.Built built)
+    {
         // enveloppe RSC8 d'un fichier isole, comme le lit RawStreamer : mot 1 = 0x1F00 | version, puis les deux jeux de drapeaux
         uint v32 = (uint)built.Flags, p32 = (uint)(built.Flags >> 32);
         Console.WriteLine($"{zdrName}: {built.Data.Length} octets, drapeaux {built.Flags:X16} ({v32:X8} {p32:X8}), {built.Triangles} triangles, {built.Minimum} .. {built.Maximum}");

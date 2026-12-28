@@ -2,7 +2,8 @@
 // Les armes de la boite mystere en vrais modeles 3D, fabriques chez le joueur a partir de SON jeu.
 // Entree : <nom>.glb + <nom>.obj de SixNG (maillage, relief, usure). Sortie : undead_arme_v1_<nom>.zdr, charge par le mod
 // comme la caisse (src\box3d_load.h). Rien du jeu n'est livre avec le mod.
-//   node arme3d.js <dossier des modeles> <undead_lid.zdr> <dossier de sortie> [nom,nom...]
+//   node arme3d.js <dossier des modeles> <undead_lid.zdr> <dossier de sortie> [nom,nom... ou -] [punch]
+// punch : undead_punch_v1_<nom>.zdr, la meme arme aux couleurs de la machine Pack a Punch (src\punch.h).
 //
 // Port en JavaScript de l'ecriture d'objets d'OpenSix (GPL-3.0, github.com/mybugga/OpenSix, eaaebd9) : Gta6ObjectModel,
 // Gta6GeometryWriter, Gta6TextureWriter, Gta6SwizzleLayout. La fiche du shader, la disposition des sommets et la
@@ -486,37 +487,93 @@ function surfaces(f, spec, wear, size) {
   return { color, surface };
 }
 
+// ---------------------------------------------------------------- habillage de la machine Pack a Punch
+// Couleur en un point de l'arme (metres, repere du jeu) : des bandes de toutes les couleurs qui ondulent, separees par
+// des filets clairs sur fond sombre. Calculee sur la position, pas sur la texture : le motif continue d'une piece a l'autre.
+function punchColor(x, y, z) {
+  y = Math.abs(y);
+  const a = x * 21 + 1.7 * Math.sin(z * 34 + 0.6) + 1.1 * Math.sin(x * 47 - z * 29) + y * 40;
+  const b = z * 38 - x * 9 + 1.5 * Math.sin(x * 26 + 1.9) + y * 40;
+  const hue = (((a * 0.11 + 0.16 * Math.sin(b * 0.8)) % 1) + 1) % 1, w = Math.abs(Math.sin(a * 0.9 + 1.3 * Math.sin(b * 0.7)));
+  const line = w < 0.12 ? 1 - w / 0.12 : 0, val = 0.35 + 0.65 * Math.min(1, w * 1.5);
+  const ch = n => { const k = (n + hue * 6) % 6; return val * (1 - 0.92 * Math.max(0, Math.min(k, 4 - k, 1))); };
+  return [ch(5), ch(3), ch(1)].map(c => 255 * (c + (0.96 - c) * line));
+}
+// Peint les triangles d'une piece dans la texture commune a sa matiere. done : pixels deja peints.
+function paint(g, color, done, size) {
+  const { P, U, I } = g, mod = v => ((v % size) + size) % size;
+  for (let t = 0; t < I.length; t += 3) {
+    const v = [I[t], I[t + 1], I[t + 2]], ux = v.map(i => U[i * 2] * size - 0.5), uy = v.map(i => U[i * 2 + 1] * size - 0.5);
+    const det = (ux[1] - ux[0]) * (uy[2] - uy[0]) - (ux[2] - ux[0]) * (uy[1] - uy[0]);
+    if (Math.abs(det) < 1e-9) continue;
+    const x0 = Math.floor(Math.min(...ux)), x1 = Math.ceil(Math.max(...ux)), y0 = Math.floor(Math.min(...uy)), y1 = Math.ceil(Math.max(...uy));
+    if (x1 - x0 > 4 * size || y1 - y0 > 4 * size) continue;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      let b = ((x - ux[0]) * (uy[2] - uy[0]) - (ux[2] - ux[0]) * (y - uy[0])) / det, c = ((ux[1] - ux[0]) * (y - uy[0]) - (x - ux[0]) * (uy[1] - uy[0])) / det;
+      const out = Math.max(-b, -c, b + c - 1), k = mod(y) * size + mod(x);
+      // un pixel de marge autour du triangle, sans jamais couvrir l'interieur d'un autre
+      if (out > 0 && (done[k] || out * Math.abs(det) > 1.5 * Math.max(Math.hypot(ux[1] - ux[0], uy[1] - uy[0]), Math.hypot(ux[2] - ux[0], uy[2] - uy[0]), Math.hypot(ux[2] - ux[1], uy[2] - uy[1])))) continue;
+      const a = 1 - b - c, p = [0, 1, 2].map(q => a * P[v[0] * 3 + q] + b * P[v[1] * 3 + q] + c * P[v[2] * 3 + q]);
+      color.set(punchColor(...p).map(q => q + 0.5), k * 3);
+      done[k] = out > 0 ? 1 : 2;
+    }
+  }
+}
+// L'arme amelioree est posee par-dessus la vraie, dans la main : meme origine, meme taille, a peine plus epaisse.
+const PUFF = 0.0012;
+function inflate(g) {
+  const sum = new Map(), key = i => `${Math.round(g.P[i * 3] * 1e5)},${Math.round(g.P[i * 3 + 1] * 1e5)},${Math.round(g.P[i * 3 + 2] * 1e5)}`;
+  for (let i = 0; i < g.n; i++) {  // normale moyenne au meme point : les aretes ne s'ouvrent pas
+    const k = key(i), s = sum.get(k) || sum.set(k, [0, 0, 0]).get(k);
+    for (let q = 0; q < 3; q++) s[q] += g.N[i * 3 + q];
+  }
+  const move = [];
+  for (let i = 0; i < g.n; i++) { const s = sum.get(key(i)), l = Math.hypot(...s); move.push(l > 1e-3 ? s.map(v => v / l * PUFF) : [0, 0, 0]); }
+  move.forEach((m, i) => { for (let q = 0; q < 3; q++) g.P[i * 3 + q] += m[q]; });
+}
+
 const MINLEN = 0.36, MAXUP = 1.7;  // les petites armes sont un peu grossies : on les voit au-dessus de la caisse
-function convert(weapon, dir, tp) {
+function convert(weapon, dir, tp, punch = false) {
   const glb = readGlb(path.join(dir, weapon + '.glb')), pieces = readObj(fs.readFileSync(path.join(dir, weapon + '.obj'), 'utf8'));
   const byName = new Map((glb.materials || []).map(m => [m.name.replace('/', '_'), ((m.extras || {}).textures || [])]));
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const g of pieces) for (let i = 0; i < g.P.length; i++) { const k = i % 3; lo[k] = Math.min(lo[k], g.P[i]); hi[k] = Math.max(hi[k], g.P[i]); }
   const len = hi[0] - lo[0], up = Math.min(MAXUP, Math.max(1, MINLEN / len));
   if (!(len > 0.05 && len < 3)) throw new Error('taille inattendue ' + len);
-  for (const g of pieces) for (let i = 0; i < g.P.length; i++) { const k = i % 3; g.P[i] = (g.P[i] - (lo[k] + hi[k]) / 2) * up; }
+  if (punch) pieces.forEach(inflate);
+  else for (const g of pieces) for (let i = 0; i < g.P.length; i++) { const k = i % 3; g.P[i] = (g.P[i] - (lo[k] + hi[k]) / 2) * up; }
   const uni = (r, v, b) => { const a = new Uint8Array(16 * 16 * 3); for (let i = 0; i < a.length; i += 3) { a[i] = r; a[i + 1] = v; a[i + 2] = b; } return a; };
   const textures = new Map([['undead_uni', makeTexture(uni(0, 0, 128), 16, false)], ['undead_plat', makeTexture(uni(128, 128, 255), 16, false)]]);
   const mats = [], known = new Map();
+  const mapsOf = g => {
+    const maps = byName.get(g.mtl) || [], get = h => { const t = maps.find(x => x.param_hash === h && x.png); return t ? path.join(dir, t.png) : null; };
+    return [get('1e77bf4c'), get('c6f46e79'), get('739e3d0d')];
+  };
+  const keyOf = g => [...mapsOf(g), JSON.stringify(finish(weapon, g.mtl))].join('|');
   for (const g of pieces) {
-    const maps = byName.get(g.mtl) || [], f = finish(weapon, g.mtl);
-    const get = h => { const t = maps.find(x => x.param_hash === h && x.png); return t ? path.join(dir, t.png) : null; };
-    const nor = get('1e77bf4c'), spec = get('c6f46e79'), wear = get('739e3d0d'), key = [nor, spec, wear, JSON.stringify(f)].join('|');
+    const f = finish(weapon, g.mtl), [nor, spec, wear] = mapsOf(g), key = keyOf(g);
     if (!known.has(key)) {
       const ext = Math.max(...[0, 1, 2].map(k => { let a = 1e9, b = -1e9; for (let i = k; i < g.P.length; i += 3) { a = Math.min(a, g.P[i]); b = Math.max(b, g.P[i]); } return b - a; }));
-      const size = ext > 0.09 ? 512 : 256, id = `undead_${weapon}_${mats.length}`, m = { color: id, surface: id + '_s', normal: nor ? id + '_n' : 'undead_plat' };
+      const size = ext > 0.09 ? 512 : 256, id = `undead_${punch ? 'punch_' : ''}${weapon}_${mats.length}`, m = { color: id, surface: id + '_s', normal: nor ? id + '_n' : 'undead_plat' };
       const load = p => p && shrink(readPng(p), size), s = surfaces(f, load(spec), load(wear), size);
+      if (punch) {
+        const done = new Uint8Array(size * size), same = pieces.filter(q => keyOf(q) === key);
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) s.color.set(punchColor(x / size * 0.3, 0, y / size * 0.3), (y * size + x) * 3);
+        for (const q of same) paint(q, s.color, done, size);
+        // vernis : peu de metal, sinon les couleurs s'eteignent la nuit
+        for (let i = 0; i < s.surface.length; i += 3) { s.surface[i] = 64; s.surface[i + 1] = 70 + s.surface[i + 1] * 0.25; }
+      }
       textures.set(m.color, makeTexture(s.color, size, true)); textures.set(m.surface, makeTexture(s.surface, size, false));
       if (nor) textures.set(m.normal, makeTexture(load(nor), size, false));
       known.set(key, mats.length); mats.push(m);
     }
     g.mat = known.get(key);
   }
-  return build('undead_arme_' + weapon, tp, pieces, mats, textures);
+  return build((punch ? 'undead_punch_' : 'undead_arme_') + weapon, tp, pieces, mats, textures);
 }
 
 // v1 : version du format. La changer ici ET dans src\box3d_arms.h fait refaire les fichiers.
-const fileName = w => `undead_arme_v1_${w}.zdr`;
+const fileName = (w, punch = false) => `undead_${punch ? 'punch' : 'arme'}_v1_${w}.zdr`;
 // Vrai si le fichier est entier.
 function current(file) {
   try {
@@ -525,23 +582,23 @@ function current(file) {
     return h.toString('latin1', 0, 4) === 'RSC8' && fs.statSync(file).size === 16 + (h.readUInt32LE(8) & 0x7FFFFFF0) + ((h.readUInt32LE(12) & 0xFFFFFFF0) >>> 0);
   } catch { return false; }
 }
-function make(weapons, dir, template, out) {  // rend les armes faites ; une arme ratee garde son image
+function make(weapons, dir, template, out, punch = false) {  // punch : avec l'habillage de la machine ; rend les armes faites ; une arme ratee garde son image
   const tp = readTemplate(template), done = [];
   for (const w of weapons) {
     try {
-      const t = Date.now(), r = convert(w, dir, tp), dst = path.join(out, fileName(w));
+      const t = Date.now(), r = convert(w, dir, tp, punch), dst = path.join(out, fileName(w, punch));
       fs.writeFileSync(dst + '.tmp', r.file); fs.renameSync(dst + '.tmp', dst);
-      console.log(`arme 3D ${w} : ${r.tris} triangles, ${(r.file.length / 1048576).toFixed(1)} Mo, ${((Date.now() - t) / 1000).toFixed(1)} s`);
+      console.log(`arme 3D ${w}${punch ? ' amelioree' : ''} : ${r.tris} triangles, ${(r.file.length / 1048576).toFixed(1)} Mo, ${((Date.now() - t) / 1000).toFixed(1)} s`);
       done.push(w);
-    } catch (e) { console.log(`arme 3D ${w} : ${e.message}`); }
+    } catch (e) { console.log(`arme 3D ${w}${punch ? ' amelioree' : ''} : ${e.message}`); }
   }
   return done;
 }
 
 if (require.main === module) {
-  const [dir, template, out, only] = process.argv.slice(2);
-  const ws = only ? only.split(',') : fs.readdirSync(dir).filter(f => f.endsWith('.glb')).map(f => f.slice(0, -4));
+  const [dir, template, out, only, punch] = process.argv.slice(2);
+  const ws = only && only !== '-' ? only.split(',') : fs.readdirSync(dir).filter(f => f.endsWith('.glb')).map(f => f.slice(0, -4));
   fs.mkdirSync(out, { recursive: true });
-  process.exitCode = make(ws, dir, template, out).length === ws.length ? 0 : 1;
+  process.exitCode = make(ws, dir, template, out, punch === 'punch').length === ws.length ? 0 : 1;
 }
-module.exports = { make, current, fileName, joaat, murmur64, bc7, tile, readTemplate, build, encode, shrink, readPng };
+module.exports = { punchColor, paint, inflate, make, current, fileName, joaat, murmur64, bc7, tile, readTemplate, build, encode, shrink, readPng };

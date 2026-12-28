@@ -117,7 +117,9 @@ inline Pose sky(const Path& p, float t) {
 
 // `skyT` : temps passe dans le ciel au debut de la plongee.
 inline Pose dive(const Path& p, float skyT, float t) {
-    const float u = std::clamp(t / kDive, 0.f, 1.f), s = smooth(u), a0 = skyAngle(p, skyT);
+    const float u = std::clamp(t / kDive, 0.f, 1.f), s = smooth(u);
+    float a0 = skyAngle(p, skyT);  // apres une longue attente dans le ciel : jamais plus d'un tour a rattraper
+    while (a0 > p.front) a0 -= 2.f * kPi;
     // de moins en moins de rotation propre au ciel, pour ne pas changer de vitesse d'un coup
     const float a = mix(a0, p.front, s) + kSkySpin * std::min(t, kDive) * (1.f - u) * (1.f - u) * (1.f - u);
     const float h = mix(kSkyH, kFaceH, s), f = h / kSkyH;

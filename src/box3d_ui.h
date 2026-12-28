@@ -16,6 +16,24 @@ inline Spot at(float x, float y, float z, float rad) {
     return s;
 }
 
+inline Spot inRoom(int machine) {  // carte construite par le mod : places du plan
+    const sky::Machine& m = sky::kMachines[machine];
+    Spot s;
+    s.pos = {m.x, m.y, sky::kFloor};
+    s.heading = m.heading;
+    s.set = true;
+    return s;
+}
+
+inline Spot inTheatre(int machine) {  // carte perso en cours : places de son .dat
+    const theatre::Spot6& m = theatre::g_plan.machines[size_t(machine)];
+    Spot s;
+    s.pos = {theatre::kX + m.x, theatre::kY + m.y, theatre::kZ + m.z};
+    s.heading = m.heading;
+    s.set = true;
+    return s;
+}
+
 struct ZoneSpot {
     const char* zone;  // nom dans zones.txt ; seule la partie anglaise (avant « / ») compte
     Spot spot;
@@ -27,10 +45,13 @@ const ZoneSpot kSpots[] = {
     {"Junkyard", at(-8042.65f, 4265.52f, 28.67f, 0.3f)},
     {"Port Area", at(984.58f, -398.15f, 5.10f, 5.7f)},
     {"Zoo", at(296.15f, 499.89f, 4.29f, 2.2f)},
+    {sky::kName, inRoom(sky::M_BOX)},
 };
 
 // Emplacement de la zone, ou nullptr si elle n'en a pas (zone ajoutee par le joueur, coordonnees pas encore donnees).
 const Spot* spotFor(const std::string& zone) {
+    static Spot custom;
+    if (theatre::g_big) return custom = inTheatre(sky::M_BOX), &custom;
     const std::string n = zone.substr(0, zone.find(" / "));
     for (const ZoneSpot& z : kSpots)
         if (z.spot.set && _stricmp(n.c_str(), z.zone) == 0) return &z.spot;
@@ -48,21 +69,49 @@ int g_blip = 0;
 
 void removeBoxBlip() { removeBlip(g_blip); }
 
-void addBoxBlip(const Spot& s) {
-    if (g_blip) return;
+void addBlip(int& blip, const Spot& s, const char* what) {
+    if (blip) return;
     // Le premier style que le jeu accepte ; le dernier est celui des zombies, deja vu en jeu.
     static const char* kStyle[] = {"blip_style_objective", "blip_style_contact", "blip_style_heat_vehicle"};
     const Vector3 at{s.pos.x, s.pos.y, s.pos.z};
     for (const char* name : kStyle) {
         const int b = vh::invoke<int>(id::BLIP_ADD_FOR_COORDS, joaat(name), at);
         if (b == 0 || b == -1 || !vh::invoke<bool>(id::DOES_BLIP_EXIST, b)) continue;
-        g_blip = b;
+        blip = b;
         vh::invoke<uint64_t>(id::SET_BLIP_SCALE, b, 1.f);
-        logf("boite 3D : repere sur la carte, %s (blip %d)", name, b);
+        logf("%s : repere sur la carte, %s (blip %d)", what, name, b);
         return;
     }
     static bool told = false;
-    if (!told) told = true, logf("boite 3D : aucun repere accepte par le jeu");
+    if (!told) told = true, logf("%s : aucun repere accepte par le jeu", what);
+}
+void addBoxBlip(const Spot& s) { addBlip(g_blip, s, "boite 3D"); }
+
+// ---- cadre d'invite, pose dans le monde (boite mystere, machine Pack a Punch) ----
+struct Panel {
+    V3 at;
+    std::string title, what, info;  // what : action de la touche E ; sinon info, un simple texte
+    uint32_t titleCol = kBone, infoCol = 0xA99F90FFu, bar = kBone;
+    float left = -1.f;  // barre de temps, 0 a 1 ; negatif = pas de barre
+};
+
+void drawPanel(const Panel& n) {
+    using namespace ui;
+    // Ancre devant la machine, gardee dans l'image ; au centre bas si elle est derriere la camera.
+    float x = 0.5f, y = 0.7f;
+    if (!dmg::g_toScreen({n.at.x, n.at.y, n.at.z}, &x, &y)) x = 0.5f, y = 0.7f;
+    x = std::clamp(x, 0.2f, 0.8f), y = std::clamp(y, 0.3f, 0.8f);
+    const float size = 0.017f, keyW = width("E", size, F_SBCOND, 0.08f) + 0.012f;
+    const float line = n.what.empty() ? width(n.info, 0.019f, F_RCOND, 0.04f) : keyW + 0.008f + width(n.what, 0.019f, F_RCOND, 0.04f);
+    const float w = std::max(line, width(n.title, 0.026f, F_SBCOND, 0.1f)) + 0.03f;
+    drawRect(x - w * 0.5f, y - 0.008f, w, 0.084f, 0x0A0708B0u);
+    text(n.title, x, y, 0.026f, n.titleCol, 1, F_SBCOND, 0.1f, true);
+    if (n.what.empty()) text(n.info, x, y + 0.038f, 0.019f, n.infoCol, 1, F_RCOND, 0.04f, true);
+    else keycap(x - line * 0.5f, y + 0.034f, "E", n.what);
+    if (n.left >= 0.f) {
+        hline(x - w * 0.5f, y + 0.0735f, w, 0xE9E2D022u, 0.0025f);
+        hline(x - w * 0.5f, y + 0.0735f, w * n.left, n.bar, 0.0025f);
+    }
 }
 
 // ---- invite pres de la boite ----
@@ -102,21 +151,7 @@ void drawPrompt(const PromptIn& in) {
     } else {
         return;  // le couvercle se referme
     }
-    // Ancre devant la boite, gardee dans l'image ; au centre bas si elle est derriere la camera.
-    float x = 0.5f, y = 0.7f;
-    if (!dmg::g_toScreen({in.spot->pos.x, in.spot->pos.y, in.spot->pos.z + 0.35f}, &x, &y)) x = 0.5f, y = 0.7f;
-    x = std::clamp(x, 0.2f, 0.8f), y = std::clamp(y, 0.3f, 0.8f);
-    const float size = 0.017f, keyW = width("E", size, F_SBCOND, 0.08f) + 0.012f;
-    const float line = what.empty() ? width(info, 0.019f, F_RCOND, 0.04f) : keyW + 0.008f + width(what, 0.019f, F_RCOND, 0.04f);
-    const float w = std::max(line, width(title, 0.026f, F_SBCOND, 0.1f)) + 0.03f;
-    drawRect(x - w * 0.5f, y - 0.008f, w, 0.084f, 0x0A0708B0u);
-    text(title, x, y, 0.026f, titleCol, 1, F_SBCOND, 0.1f, true);
-    if (what.empty()) text(info, x, y + 0.038f, 0.019f, infoCol, 1, F_RCOND, 0.04f, true);
-    else keycap(x - line * 0.5f, y + 0.034f, "E", what);
-    if (left >= 0.f) {  // temps restant
-        hline(x - w * 0.5f, y + 0.0735f, w, 0xE9E2D022u, 0.0025f);
-        hline(x - w * 0.5f, y + 0.0735f, w * left, in.color, 0.0025f);
-    }
+    drawPanel({{in.spot->pos.x, in.spot->pos.y, in.spot->pos.z + 0.35f}, title, what, info, titleCol, infoCol, in.color, left});
 }
 
 // ---- ligne du menu F4 quand la boite est dans le monde (elle n'ouvre rien : enabled = false) ----

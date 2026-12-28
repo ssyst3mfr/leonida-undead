@@ -7,6 +7,9 @@ Source code: https://github.com/ssyst3mfr/leonida-undead
 Sound files in the release zip that are not made by the `tools/make_*sounds*.py` scripts (zombie voices, power-up voices, first-round
 music) are not part of this repository and are not covered by the GPL licence of the mod.
 
+The names, logos and look of the perk and Pack a Punch machines belong to their owner (Activision), who has no link with this fan-made mod and did
+not approve it. Their models and sounds are only in the release zip, are not covered by its GPL licence, and the mode runs without them.
+
 It ships or uses the following, each under its own licence.
 
 The release zip also has the official, unchanged `ViceHook.dll` 0.31.0 in `ViceHook (optional - facultatif)`, with its own
@@ -26,6 +29,7 @@ LuzLink (`LuzLink-LICENSE.txt`), VISE (`VISE-LICENSE.txt`) and the GTA VI Native
 | **Menyoo DX12** | [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) | MIT — `third_party/LICENSE-MenyooDX12` | Co-op synchronisation since 1.7.0 (`src/sync.h`): sender clock, adaptive playout delay, snapshot buffer and curve, ported to C++ from Menyoo Online's `sync_math.rs`. Also: mod menu that inspired the F4 menu; zombie model names list; where the game keeps the criminal profile (temperament) lock. |
 | **LuzLink** | acuteflower ([acuteflower/luzlink](https://github.com/acuteflower/luzlink)) | MIT — `third_party/LICENSE-LuzLink` | Co-op synchronisation since 1.7.0 (`src/sync.h`, `src/zombie.cpp`): distance correction and walking a remote body with the game's own movement task. Ideas for the invite code, UPnP and the two kinds of messages (`src/net.h`). |
 | **OpenSix** | [mybugga/OpenSix](https://github.com/mybugga/OpenSix), version `eaaebd9` | GPL-3.0 (same text as `LICENSE`) | Built the two models of the 3D mystery box (`ZombieMode/boite3d/*.zdr`) from our own meshes and textures. Not included; our changes to it are in `tools/boite3d/opensix.patch`. Its writing of model files is ported to JavaScript in `tools/box-render/arme3d.js`, which makes the 3D weapons on the player's PC from their own game. |
+| **OpenSix**, map maker | same as above | GPL-3.0 | `tools/convertisseur` (`Map maker/map-maker.html` in the zip): its writing of model files, ported to JavaScript, turns a Blender export into a custom map. |
 | **VISE** | letilav0 ([letilav0/VISE](https://github.com/letilav0/VISE)) | MIT — `third_party/LICENSE-VISE` | 3D mystery box: how to make the game load a model file from the mod's folder (after `plugins/vise-vfs/src/stream_hook.cpp`). |
 | **LarpFPV** | [Printathan/LarpFPV](https://github.com/Printathan/LarpFPV) | GPL-3.0 (same text as `LICENSE`) | 3D mystery box: notes on the header of a loose model file (`tools/zdr/loose-rsc8.md`). No code or file copied. |
 

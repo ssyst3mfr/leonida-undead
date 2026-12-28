@@ -367,6 +367,9 @@ int wmain(int argc, wchar_t** argv) {
     g_bonusLeft[B_DOUBLE] = 4000;
     popup("+$90", kGold);
     shot(out + L"\\12-hud.png", 2);
+    std::fill(perks::g_own, perks::g_own + perks::COUNT, true);
+    shot(out + L"\\12-hud-atouts.png", 2);
+    std::fill(perks::g_own, perks::g_own + perks::COUNT, false);
     g_roundFxAt = now() - 1200;
     shot(out + L"\\13-round.png", 2);
     g_roundFxAt = 0;
@@ -411,6 +414,16 @@ int wmain(int argc, wchar_t** argv) {
     go(P_MAP);
     g_sel = 2;
     shot(out + L"\\22-maps-fr.png");
+    // Une carte perso dans le dossier : une ligne de plus, et sa page
+    g_zones.push_back({"My First Map", {}, 0.f, 115.f, 0, 1234});
+    go(P_MAIN);
+    shot(out + L"\\23-custom-main-fr.png");
+    coop::setMap(4);
+    g_en = true;
+    shot(out + L"\\24-custom-chosen.png");
+    go(P_CUSTOM);
+    shot(out + L"\\25-custom-maps.png");
+    g_zones.pop_back(), coop::setMap(3), g_en = false;
     g_menuOpen = false;
     g_zone = 3;
     g_phase = Phase::Preparing;

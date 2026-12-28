@@ -3,6 +3,7 @@
 #define BOX3D_GAMETEST
 #define wmain menutest_main
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include "menutest.cpp"
 #undef wmain
@@ -12,9 +13,21 @@ uint64_t g_id;
 std::vector<uint64_t> g_args;
 std::unordered_map<uint64_t, int> g_calls;
 Vector3 g_mePos{0, 0, 0}, g_lidAt, g_lidRot;
-bool g_exists = true;
+bool g_exists = true, g_climbs = false;
 std::unordered_map<uint64_t, bool> g_visible;  // objet -> affiche
 std::unordered_map<uint64_t, Vector3> g_at;
+uint32_t g_held = 0;                            // machine Pack a Punch : arme en main, armes portees
+std::set<uint32_t> g_carry;
+bool g_canRemove = true, g_attachOk = true;
+Entity g_attachedTo;
+int g_clip = 30;
+bool g_shooting = false;
+std::unordered_map<uint64_t, bool> g_frozen;
+int g_hp = 200, g_maxHp = 200, g_ammo = 90;     // atouts : vie, munitions
+bool g_dead = false, g_reloading = false, g_clipOk = true;
+std::vector<uint64_t> g_go;                     // carte du ciel : dernier ordre de marche
+int g_wall = 0;                                 // 1 : quatre murs a 12 m autour de l'origine
+Vector3 g_from, g_to;
 uint64_t g_gone = 0;                            // objet efface par le jeu
 int g_fail = 0, g_count = 0;
 void check(bool ok, const char* what) {
@@ -37,6 +50,46 @@ VH_API uint64_t* nativeCall() {
         if (g_args[0] == 3) memcpy(&g_lidAt, &g_args[2], sizeof g_lidAt);
     }
     else if (g_id == id::SET_ENTITY_ROTATION && g_args.size() > 4 && g_args[0] == 3) memcpy(&g_lidRot, &g_args[2], sizeof g_lidRot);
+    else if (g_id == id::GET_CURRENT_PED_WEAPON) *reinterpret_cast<uint32_t*>(g_args[2]) = g_held, r[0] = g_held != 0;
+    else if (g_id == id::IS_PED_CARRYING_WEAPON) r[0] = g_carry.count(uint32_t(g_args[2]));
+    else if (g_id == id::SET_CURRENT_PED_WEAPON) g_held = uint32_t(g_args[2]);
+    else if (g_id == punch::kGetWeaponGuid) *reinterpret_cast<uint64_t*>(g_args[2]) = 77, r[0] = 1;
+    else if (g_id == punch::kRemoveByGuid && g_canRemove) g_carry.erase(g_held), g_held = 0;
+    else if (g_id == punch::kGetWeaponEntity) r[0] = r[1] = g_held ? 5000 + (g_held & 0xFF) : 0;
+    else if (g_id == id::FREEZE_ENTITY_POSITION) g_frozen[g_args[0]] = (g_args[2] & 0xFF) != 0;
+    else if (g_id == punch::kGetClip) *reinterpret_cast<int*>(g_args[2]) = g_clip, r[0] = 1;
+    else if (g_id == id::GET_ENTITY_HEALTH) r[0] = uint64_t(g_hp);
+    else if (g_id == id::GET_ENTITY_MAX_HEALTH) r[0] = uint64_t(g_maxHp);
+    else if (g_id == id::SET_ENTITY_HEALTH) g_hp = int(g_args[2]);
+    else if (g_id == id::SET_ENTITY_MAX_HEALTH) g_maxHp = int(g_args[2]);
+    else if (g_id == id::IS_ENTITY_DEAD) r[0] = g_dead;
+    else if (g_id == id::IS_WEAPON_VALID) r[0] = 1;
+    else if (g_id == sky::kIsClimbing) r[0] = g_climbs;
+    else if (g_id == perks::kIsReloading) r[0] = g_reloading;
+    else if (g_id == perks::kMaxClip) r[0] = 30;
+    else if (g_id == id::GET_PED_AMMO_TYPE_FROM_WEAPON) r[0] = 5;
+    else if (g_id == id::GET_PED_AMMO_BY_TYPE) r[0] = uint64_t(g_ammo);
+    else if (g_id == perks::kSetClip) { if (g_clipOk) g_clip = int(g_args[3]); r[0] = g_clipOk; }
+    else if (g_id == id::GET_GROUND_Z_AND_NORMAL && g_wall) *reinterpret_cast<float*>(g_args[2]) = 0.f, r[0] = 1;
+    else if (g_id == perks::kProbe && g_wall) memcpy(&g_from, &g_args[0], sizeof g_from), memcpy(&g_to, &g_args[2], sizeof g_to), r[0] = 1;
+    else if (g_id == perks::kProbeResult && g_wall) {
+        r[0] = 2;
+        float best = 2.f;
+        const Vector3 d{g_to.x - g_from.x, g_to.y - g_from.y, g_to.z - g_from.z};
+        for (int k = 0; k < 4; ++k) {
+            const float nx = k == 0 ? -1.f : k == 1 ? 1.f : 0.f, ny = k == 2 ? -1.f : k == 3 ? 1.f : 0.f;
+            const float v = -(d.x * nx + d.y * ny), s = (12.f + g_from.x * nx + g_from.y * ny) / (v == 0.f ? 1e-9f : v);
+            if (v <= 0.f || s < 0.f || s > 1.f || s >= best) continue;
+            best = s;
+            *reinterpret_cast<int*>(g_args[1]) = 1;
+            *reinterpret_cast<Vector3*>(g_args[2]) = {g_from.x + d.x * s, g_from.y + d.y * s, g_from.z + d.z * s};
+            *reinterpret_cast<Vector3*>(g_args[3]) = {nx, ny, 0};
+        }
+    }
+    else if (g_id == sky::kGoStraight) g_go = g_args;
+    else if (g_id == punch::kIsShooting) r[0] = g_shooting;
+    else if (g_id == punch::kAttach) g_attachedTo = {g_args[2], g_args[3]};
+    else if (g_id == punch::kIsAttachedTo) r[0] = g_attachOk && g_attachedTo.a == g_args[2];
     return r;
 }
 
@@ -124,6 +177,27 @@ void musicTest() {
     g_dir = keep, g_boxMusic = false;
 }
 
+// Son place dans l'espace : clair devant soi, etouffe mais audible derriere.
+void spatialTest() {
+    if (!audioReady()) { printf("pas de sortie audio : sons 3D non verifies\n"); return; }
+    Clip c;
+    check(loadWav(std::filesystem::path(L"assets/sons/boite_ouverture.wav").wstring(), c), "son 3D lu");
+    g_master->SetVolume(0.f);
+    const auto clear = [&](Vector3 at) {
+        startVoice(c, 1.f, true, Entity{}, at);
+        Sleep(100);  // le moteur audio applique le filtre a son prochain passage
+        XAUDIO2_FILTER_PARAMETERS f{};
+        g_voices.back().v->GetFilterParameters(&f);
+        g_voices.back().v->DestroyVoice();
+        g_voices.pop_back();
+        return f.Frequency;
+    };
+    const float front = clear({0, 4, 0}), back = clear({0, -4, 0});  // oreilles a l'origine, tournees vers +Y
+    check(front > 0.8f, "son 3D : clair devant");
+    check(back > 0.2f && back < front, "son 3D : etouffe derriere");
+    g_master->SetVolume(float(C.volume) / 100.f);
+}
+
 // Armes en 3D : une seule affichee, la bonne, a la bonne place ; cachees le reste du temps ; image si l'objet manque.
 void armsTest(const box3d::Spot& s) {
     setBox(&s);
@@ -191,6 +265,818 @@ void armsTest(const box3d::Spot& s) {
     boxw::end();
 }
 
+void runJobs() {
+    while (!g_jobs.empty()) {
+        auto j = std::move(g_jobs.front());
+        g_jobs.pop_front();
+        j();
+    }
+}
+
+// Machine Pack a Punch : paiement, retrait, attente, retour, degats doubles, une seule fois par arme.
+void punchTest(const box3d::Spot& s) {
+    using punch::Step;
+    const uint32_t gun = kBox[6].hash, other = kBox[0].hash, bat = 0x29E48687u;
+    const int model = kBox[6].model;
+    const auto start = [&] {
+        boxw::reset(), punch::reset();
+        punch::spot = &s, punch::ready = true, punch::base.a = punch::base.b = 9;
+        g_phase = ::Phase::Wave, g_round = 3, g_mePos = {0, -1.4f, 0}, g_money = 12000;
+        g_carry = {gun, other, bat}, g_held = gun, g_owned = {bat, other, gun};
+        g_canRemove = g_attachOk = true, g_attachedTo = {};
+        g_jobs.clear();
+        punch::Skin& k = punch::g_skins[model];
+        k = {}, k.asked = k.ready = true, k.obj.a = k.obj.b = 300;
+        g_visible[300] = false;
+    };
+    start();
+    g_held = bat;
+    check(punch::use() && g_money == 12000 && punch::g_job.step == Step::Idle, "punch : pas d'arme a feu, rien");
+    g_held = gun, g_money = 4999;
+    check(punch::use() && g_money == 4999, "punch : pas assez d'argent, rien");
+    g_money = 12000, g_mePos = {0, -9.f, 0};
+    check(!punch::use() && g_money == 12000, "punch : trop loin, la touche reste a la boite");
+    g_mePos = {0, -1.4f, 0};
+    check(punch::damage() == 1.f, "punch : degats normaux avant");
+    check(punch::use() && g_money == 7000, "punch : paye");
+    check(punch::use() && g_money == 7000, "punch : deuxieme appui sans effet");
+    runJobs();
+    check(punch::g_job.step == Step::Working && !g_carry.count(gun) && g_held != gun && g_carry.count(other), "punch : arme retiree, les autres restent");
+    check(punch::damage() == 1.f, "punch : l'autre arme garde ses degats");
+    check(loadWav(std::filesystem::path(L"assets/sons/boite_arme.wav").wstring(), punch::g_music), "punch : son de la machine lu");
+    const size_t before = g_voices.size();
+    punch::frame(now());
+    punch::frame(now());
+    check(!audioReady() || (g_voices.size() == before + 1 && !g_voices.back().spatial), "punch : son de la machine lance une fois, sans distance");
+    check(g_jobs.empty() && !g_visible[300], "punch : attente");
+    punch::g_job.at -= punch::kInMs + punch::kWorkMs + 600;
+    punch::frame(now());
+    check(g_visible[300] && g_jobs.empty(), "punch : l'arme en couleurs sort de la machine");
+    punch::g_job.at -= punch::kOutMs;
+    punch::frame(now());
+    punch::frame(now());
+    check(g_jobs.size() == 1, "punch : rendue une seule fois");
+    g_carry.insert(gun);  // le don d'arme passe par le vrai jeu
+    runJobs();
+    check(punch::g_job.step == Step::Idle && g_held == gun && punch::isUp(gun) && !punch::isUp(other), "punch : arme rendue en main, amelioree");
+    check(punch::damage() == 2.f, "punch : degats doubles");
+    punch::frame(now());
+    check(g_attachedTo.a == 5000 + (gun & 0xFF) && g_visible[300], "punch : couleurs accrochees a l'arme");
+    check(punch::use() && g_money == 7000, "punch : une seule fois par arme");
+    g_held = other;
+    punch::frame(now());
+    check(!g_visible[300] && punch::damage() == 1.f, "punch : autre arme en main, ni couleurs ni degats");
+    check(g_frozen[300], "punch : objet decroche, fige pour ne pas tomber");
+    // tir : le son du jeu ne se tait qu'avec l'arme amelioree en main
+    check(loadWav(std::filesystem::path(L"assets/sons/tue.wav").wstring(), punch::g_shot), "punch : son de tir lu");
+    auto& on = g_calls[punch::kStartScene];
+    auto& off = g_calls[punch::kStopScene];
+    on = off = 0;
+    punch::frame(now());
+    check(!on && !punch::g_muted, "punch : arme normale, tir du jeu garde");
+    g_held = gun;
+    punch::frame(now());
+    punch::frame(now());
+    check(g_calls[punch::kStartScene] == 1 && punch::g_muted, "punch : arme amelioree, tir du jeu coupe une fois");
+    const size_t voices = g_voices.size();
+    g_clip = 29, g_shooting = true;
+    punch::frame(now());
+    check(!audioReady() || g_voices.size() == voices + 1, "punch : une balle, un son");
+    punch::frame(now());
+    check(!audioReady() || g_voices.size() == voices + 1, "punch : pas de balle, pas de son");
+    g_shooting = false, g_held = other;
+    punch::frame(now());
+    check(g_calls[punch::kStopScene] == 1 && !punch::g_muted, "punch : autre arme, tir du jeu rendu");
+    {
+        punch::Trigger k;
+        const uint64_t a[2] = {1, 2}, b[2] = {3, 4};
+        check(!punch::fired(k, a, 30, false, 1000), "tir : arme sortie");
+        check(punch::fired(k, a, 29, true, 1016) && punch::fired(k, a, 28, true, 1100), "tir : rafale");
+        check(!punch::fired(k, a, 28, true, 1116), "tir : entre deux balles");
+        check(punch::fired(k, a, 26, true, 1200), "tir : deux balles dans la meme image");
+        check(!punch::fired(k, a, 0, false, 3000), "tir : chargeur retire");
+        check(!punch::fired(k, a, 30, false, 3500), "tir : chargeur remis");
+        check(!punch::fired(k, b, 5, false, 3600), "tir : changement d'arme");
+        check(!punch::fired(k, b, -1, false, 3700) && punch::fired(k, b, -1, true, 3716) && !punch::fired(k, b, -1, true, 3732), "tir : chargeur illisible, debut du tir");
+    }
+    g_held = gun, g_attachOk = false;
+    for (int i = 0; i < 30; ++i) punch::frame(now());
+    check(punch::g_skins[model].manual && g_visible[300], "punch : accroche perdue, objet replace a la main");
+    g_carry.erase(gun), g_held = other;
+    for (int i = 0; i < 6; ++i) punch::g_nextCheck = 0, punch::frame(now());
+    check(!punch::isUp(gun), "punch : arme perdue, amelioration perdue");
+    // retrait impossible : remboursee
+    start();
+    g_canRemove = false;
+    punch::use();
+    runJobs();
+    check(g_money == 12000 && punch::g_job.step == Step::Idle && g_carry.count(gun) && !punch::isUp(gun), "punch : retrait rate, remboursee");
+    // partie finie pendant l'attente
+    start();
+    punch::use();
+    runJobs();
+    punch::g_muted = true;
+    punch::end();
+    check(!punch::g_muted, "punch : fin de partie, tir du jeu rendu");
+    check(punch::g_job.step == Step::Idle && !punch::base.valid() && punch::g_up.empty(), "punch : fin de partie, tout est retire");
+    // a terre : elle attend le retour du joueur
+    start();
+    punch::use();
+    runJobs();
+    punch::g_job.at -= punch::kTotalMs + 50;
+    coop::g_down = true;
+    punch::frame(now());
+    check(g_jobs.empty(), "punch : a terre, l'arme attend");
+    coop::g_down = false;
+    punch::frame(now());
+    check(g_jobs.size() == 1, "punch : releve, l'arme revient");
+    g_jobs.clear();
+    punch::end();
+    punch::spot = nullptr;
+    g_held = 0, g_carry.clear(), g_owned.clear();
+}
+
+// Machines a atouts : places, achat, effets, deuxieme vie, equipier releve.
+void perksTest() {
+    using namespace perks;
+    const box3d::Spot *b0 = boxw::spot, *p0 = punch::spot;
+    boxw::spot = punch::spot = nullptr;
+    const uint32_t gun = kBox[6].hash;
+    const auto start = [&] {
+        perks::reset();
+        coop::g_game = false, coop::g_down = false;
+        g_phase = ::Phase::Wave, g_round = 3, g_money = 20000, g_hp = g_maxHp = g_origMaxHp = 200, g_hpUpgrades = 0;
+        g_dead = g_reloading = false, g_clipOk = true, g_held = gun, g_carry = {gun}, g_owned = {gun}, g_jobs.clear(), g_reloadMs.clear();
+        for (int i = 0; i < COUNT; ++i) {
+            g_m[i].spot.pos = {float(i) * 10.f, 0, 0}, g_m[i].spot.set = true;
+            g_m[i].obj.a = g_m[i].obj.b = uint64_t(700 + i), g_m[i].ready = true;
+        }
+    };
+    const auto go = [&](int i) { g_mePos = {float(i) * 10.f, -1.2f, 0}; };
+    // places
+    g_wall = 1;
+    std::vector<box3d::Spot> taken;
+    bool ok = true;
+    for (int i = 0; i < COUNT; ++i) {
+        box3d::Spot s;
+        const bool f = findSpot(kDef[i], taken, {0, 0, 0}, &s);
+        const float edge = std::max(std::fabs(s.pos.x), std::fabs(s.pos.y));
+        const box3d::V3 v = box3d::toWorld(s, {0, -1, 0});
+        ok = ok && f && std::fabs(edge + kDef[i].hy + 0.1f - 12.f) < 0.02f && std::hypot(v.x, v.y) < std::hypot(s.pos.x, s.pos.y);
+        for (const auto& o : taken) ok = ok && std::hypot(s.pos.x - o.pos.x, s.pos.y - o.pos.y) >= 4.2f;
+        taken.push_back(s);
+        printf("%s : %.1f, %.1f, cap %.0f\n", kDef[i].name, s.pos.x, s.pos.y, s.heading);
+    }
+    check(ok, "atouts : quatre places contre les murs, de face, espacees");
+    g_wall = 0;
+    // achat
+    start(), go(TAP);
+    g_money = kDef[TAP].price - 1;
+    check(perks::use() && !has(TAP) && g_money == kDef[TAP].price - 1, "atouts : pas assez d'argent, rien");
+    g_money = 20000, g_mePos = {5, -1.2f, 0};
+    check(!perks::use() && g_money == 20000, "atouts : trop loin, la touche reste aux autres");
+    go(TAP);
+    check(perks::damage() == 1.f && perks::use() && has(TAP) && g_money == 20000 - kDef[TAP].price, "atouts : Double Tap paye");
+    check(perks::damage() == 1.5f, "atouts : degats x1,5");
+    check(perks::use() && g_money == 20000 - kDef[TAP].price, "atouts : une seule fois");
+    // vie
+    go(JUGG), g_hp = 90;
+    perks::use();
+    check(g_maxHp == 300 && g_hp == 300, "atouts : Juggernog, vie x1,5 et pleine");
+    g_hpUpgrades = 1, perks::holdHealth(me(), true);
+    check(g_maxHp == 375, "atouts : Juggernog et sante max +50");
+    g_maxHp = 200, g_nextHealth = 0, perks::frame(now());
+    check(g_maxHp == 375, "atouts : vie max remise apres une reapparition");
+    perks::end();
+    check(g_maxHp == 200 && g_hp == 200 && !perks::owned() && !perks::inWorld() && !GetEnvironmentVariableW(kFlag, nullptr, 0), "atouts : fin de partie, tout est rendu");
+    // rechargement : normal, puis deux fois plus court
+    start();
+    uint64_t t = now();
+    const auto reloadFor = [&](uint64_t most) {
+        g_reloading = true, g_clip = 3;
+        const uint64_t from = t;
+        while (t - from < most && g_clip == 3) t += 16, perks::reload(me(), t);
+        return t - from;
+    };
+    check(reloadFor(2000) >= 2000, "atouts : sans Speedcola, le mod ne touche a rien");
+    g_clip = 30, g_reloading = false, perks::reload(me(), t += 16);
+    check(g_reloadMs[gun] > 1950 && g_reloadMs[gun] < 2060, "atouts : duree normale mesuree");
+    go(SPEED), perks::use();
+    const uint64_t fast = reloadFor(3000);
+    check(has(SPEED) && fast > 950 && fast < 1080 && g_clip == 30, "atouts : Speedcola, deux fois plus vite");
+    for (int i = 0; i < 40; ++i) perks::reload(me(), t += 16);
+    check(g_calls[id::CLEAR_PED_SECONDARY_TASK] > 0 && g_reload.step == 3, "atouts : fin du geste coupee");
+    g_reloading = false, perks::reload(me(), t += 16);
+    check(g_reloadMs[gun] > 1950, "atouts : la duree coupee n'est pas apprise");
+    g_ammo = 12;
+    reloadFor(3000);
+    check(g_clip == 12, "atouts : jamais plus de balles que le joueur n'en a");
+    g_ammo = 90, g_reloading = false, perks::reload(me(), t += 16), g_clipOk = false;
+    check(reloadFor(3000) >= 3000 && !g_reload.cutAt, "atouts : chargeur refuse, le jeu finit seul");
+    g_clipOk = true, g_reloading = false;
+    // deuxieme vie, seul
+    start(), go(REVIVE);
+    perks::use();
+    g_hp = 60, perks::frame(now());
+    check(has(REVIVE) && g_hp == 60, "atouts : blesse, pas encore");
+    g_hp = 12, perks::frame(now());
+    check(!has(REVIVE) && g_hp == 200, "atouts : deuxieme chance, vie pleine");
+    g_hp = 20, perks::frame(now());
+    check(g_hp == 200, "atouts : protege juste apres");
+    const int cash = g_money;
+    check(perks::use() && g_money == cash && !has(REVIVE), "atouts : pas de deuxieme achat");
+    check(!perks::secondLife(now()), "atouts : ensuite, la mort est la mort");
+    start(), go(REVIVE);
+    perks::use();
+    g_dead = true;
+    check(perks::secondLife(now()) && coop::g_down && perks::waiting(), "atouts : tue d'un coup, la partie continue");
+    perks::frame(now());
+    check(g_jobs.empty(), "atouts : attend la reapparition");
+    g_dead = false, perks::frame(now()), perks::frame(now());
+    check(g_jobs.size() == 1, "atouts : ramene une seule fois");
+    // a plusieurs
+    std::string err;
+    uint16_t port = 0;
+    for (uint16_t q = 47841; q < 47861 && !port; ++q) if (coop::S.host(q, "Hote", 0, &err)) port = q;
+    net::Session g;
+    check(port && g.join({0x7F000001u, port, coop::S.token()}, "Invite", 0, &err), "atouts : invite lance");
+    int got = 0;
+    const auto pump = [&](int ms) {
+        for (const uint64_t end = now() + ms; now() < end; Sleep(2)) {
+            coop::S.poll(now()), g.poll(now());
+            for (const net::Event& e : coop::S.take()) if (e.kind == net::Event::Data) perks::onData(e.from, e.data);
+            for (const net::Event& e : g.take()) got += e.kind == net::Event::Data && e.data.size() == 3 && e.data[0] == kMsgRaise && e.data[1] == 1 && e.data[2] == 0;
+            coop::S.flush(now()), g.flush(now());
+        }
+    };
+    pump(400);
+    start(), go(REVIVE);
+    coop::g_game = true;
+    coop::Mate& m = coop::g_mates[1];
+    m = {}, m.used = m.fresh = true, m.pos = {50, 0, 0};
+    perks::use();
+    g_hp = 12, perks::frame(now());
+    check(has(REVIVE) && g_hp == 12 && !perks::secondLife(now()), "atouts : pas de deuxieme vie a plusieurs");
+    g_hp = 200, m.dead = true, m.pos = {900, 0, 0};  // reparait a l'hopital
+    perks::frame(now());
+    g_mePos = {50, 1, 0}, g_useHeld = true;
+    check(perks::use() && g_target == 1, "atouts : equipier a relever la ou il est tombe");
+    g_reviveAt = now() - 1500, perks::frame(now());
+    check(g_target == 1, "atouts : pas encore releve");
+    g_useHeld = false, perks::frame(now());
+    check(g_target < 0, "atouts : touche lachee, annule");
+    g_useHeld = true, perks::use(), g_reviveAt = now() - 2010, perks::frame(now());
+    pump(150);
+    check(got == 1 && fallenNear(me()) < 0, "atouts : releve en 2 s, message recu une fois");
+    check((g_own[REVIVE] = false, reviveMs()) == 4000, "atouts : 4 s sans l'atout");
+    coop::g_down = true, coop::g_reviveDue = coop::g_reviveHere = false;
+    net::Writer w;
+    w.u8(kMsgRaise).u8(0).u8(1);
+    g.sendReliable(0, w.b);
+    pump(150);
+    check(coop::g_reviveDue && coop::g_reviveHere, "atouts : l'invite releve l'hote");
+    g.close(), coop::S.close();
+    // affichage : ne plante pas, avec et sans image
+    std::fill(g_own, g_own + COUNT, true);
+    coop::g_down = false, g_secondFxAt = now(), perks::drawHud(now());
+    coop::g_reviveDue = coop::g_reviveHere = false, m = {}, coop::g_game = false;
+    perks::end();
+    g_useHeld = false, g_held = 0, g_carry.clear(), g_owned.clear(), g_jobs.clear(), g_hp = g_maxHp = 200;
+    boxw::spot = b0, punch::spot = p0, g_mePos = {0, -1.4f, 0};
+}
+
+// Carte construite par le mod : murs complets, chemins qui ne traversent rien, apparitions fixes, combat.
+void windAndLift() {
+    using namespace sky;
+    // Faux morceau de jeu : le code verifie, la table des meteos, trois types en cours
+    auto* img = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0xAC00000, MEM_RESERVE, PAGE_READWRITE));
+    const auto page = [&](uint64_t at) { return VirtualAlloc(img + (at & ~0xFFFull), 0x2000, MEM_COMMIT, PAGE_READWRITE); };
+    page(wind::kRead), page(wind::kTable);
+    const uint64_t base = reinterpret_cast<uint64_t>(img);
+    check(!wind::ready(base), "vent : autre jeu, on n'y touche pas");
+    memcpy(img + wind::kRead, wind::kReadCode, sizeof wind::kReadCode);
+    check(wind::ready(base), "vent : code reconnu");
+    float w[3][16] = {};
+    for (auto& x : w) x[1] = 7, x[2] = 3, x[3] = 11, x[4] = 90, x[5] = 0.4f, x[6] = 8;
+    uint64_t table[3 * 7] = {};
+    for (int i = 0; i < 3; ++i) table[i * 7 + 5] = reinterpret_cast<uint64_t>(w[i]);
+    *reinterpret_cast<uint64_t*>(img + wind::kTable) = reinterpret_cast<uint64_t>(table);
+    const auto now3 = [&](uint32_t a, uint32_t b, uint32_t c) { const uint32_t v[] = {a, b, c}; for (int i = 0; i < 3; ++i) *reinterpret_cast<uint32_t*>(img + wind::kNow[i]) = v[i]; };
+    now3(0, 0, 0xFFFFFFFFu);
+    wind::calm(base), wind::calm(base);
+    check(w[0][2] == 0 && w[0][3] == 0 && w[0][5] == 0 && w[0][1] == 7 && w[0][4] == 90 && w[0][6] == 8 && w[1][3] == 11, "vent : coupe pour la meteo en cours seulement");
+    now3(0, 1, 0xFFFFFFFFu), wind::calm(base);
+    check(w[1][3] == 0 && w[2][3] == 11 && wind::g_kept.size() == 2, "vent : la meteo suivante aussi");
+    wind::restore();
+    check(w[0][2] == 3 && w[0][3] == 11 && w[0][5] == 0.4f && w[1][2] == 3 && w[1][3] == 11 && wind::g_kept.empty(), "vent : rendu tel quel");
+    // Vent d'altitude et tourbillons
+    page(wind::kLoadScale), page(wind::kScale), page(wind::kOff);
+    check(!wind::readyHigh(base), "vent d'altitude : autre jeu, on n'y touche pas");
+    memcpy(img + wind::kLoadScale, wind::kLoadScaleCode, sizeof wind::kLoadScaleCode);
+    memcpy(img + wind::kTestOff, wind::kTestOffCode, sizeof wind::kTestOffCode);
+    check(wind::readyHigh(base), "vent d'altitude : code reconnu");
+    float& scale = *reinterpret_cast<float*>(img + wind::kScale);
+    uint8_t* off = img + wind::kOff;
+    off[-1] = 7, off[1] = 0xFF, scale = 5000.f, wind::calmHigh(base);
+    check(scale == 5000.f && !*off && !wind::g_highCut, "vent d'altitude : valeur bizarre, on n'y touche pas");
+    scale = 1.25f, wind::calmHigh(base), scale = 1.25f, wind::calmHigh(base);
+    check(scale == 0 && *off == 1 && off[-1] == 7 && off[1] == 0xFF, "vent d'altitude : coupe, et recoupe si le jeu le remet");
+    wind::restoreHigh(base);
+    check(scale == 1.25f && !*off && !wind::g_highCut, "vent d'altitude : rendu tel quel");
+    VirtualFree(img, 0, MEM_RELEASE);
+    // Zombie a moitie dans le sol
+    Zombie z;
+    z.ped.a = z.ped.b = 9;
+    const uint64_t t = now(), k = id::SET_ENTITY_COORDS_NO_OFFSET;
+    const auto at = [&](float high, uint64_t when) { g_mePos = {kX, kY, kFloor + high}, g_calls[k] = 0, sky::lift(z, when); return g_calls[k]; };
+    check(at(0.95f, t) == 0 && at(0.78f, t) == 0, "sol : debout, on n'y touche pas");
+    check(at(0.4f, t) == 1 && z.liftedAt == t, "sol : enfonce, releve aussitot");
+    check(at(0.78f, t + 100) == 1 && at(0.88f, t + 200) == 0, "sol : s'il retombe, tenu de plus pres");
+    z.liftedAt = 0, z.species = 0;
+    check(at(0.4f, t) == 0 && at(0.05f, t) == 1, "sol : un chien est plus bas qu'un homme");
+    z.species = -1, z.dead = true;
+    check(at(0.2f, t) == 0, "sol : un mort reste par terre");
+    g_lifts = 0;
+}
+void skyTest() {
+    using namespace sky;
+    const std::vector<Piece> all = pieces();
+    int n[KINDS] = {};
+    for (const Piece& p : all) ++n[p.kind];
+    printf("carte : %zu morceaux, %d dalles, %d murs de 4 m, %d murs de 12 m, %zu lampes\n", all.size(), n[SLAB], n[WALL4], n[WALL12], lamps().size());
+    if (FILE* f = _wfopen(L"build\\plan.txt", L"w")) {  // pour l'apercu (tools\carte3d\2_apercu.py)
+        for (const Piece& p : all) fprintf(f, "%d %.3f %.3f %.3f %.1f\n", int(p.kind), p.x - kX, p.y - kY, p.z - kFloor, p.heading);
+        fclose(f);
+    }
+    // Le decor laisse les machines et les passages libres
+    {
+        const auto& b = blocks();
+        bool apart = true, in = true;
+        for (size_t i = 0; i < b.size(); ++i) {
+            for (size_t j = i + 1; j < b.size(); ++j)
+                apart = apart && (std::fabs(b[i].x - b[j].x) > b[i].hx + b[j].hx + 0.02f || std::fabs(b[i].y - b[j].y) > b[i].hy + b[j].hy + 0.02f);
+            in = in && open(int(std::floor((kTop - b[i].y) / kCell)), int(std::floor((b[i].x - kLeft) / kCell)));
+        }
+        for (const P2& p : cells('Z')) in = in && !Grid::full(p, 1.3f);
+        check(apart, "carte : aucun meuble dans un autre");
+        check(in, "carte : meubles dans les salles, apparitions degagees");
+    }
+    // Chaque bord entre ouvert et plein a un mur, et un seul ; aucun mur en travers d'un passage
+    const auto walls = [&](P2 p) {
+        int k = 0;
+        for (const Piece& w : all) {
+            if (w.kind != WALL4 && w.kind != WALL12) continue;
+            const float half = w.kind == WALL12 ? 6.f : 2.f, dx = std::fabs(p.x - w.x), dy = std::fabs(p.y - w.y);
+            k += w.heading == 0.f ? dx < half && dy < 0.1f : dy < half && dx < 0.1f;
+        }
+        return k;
+    };
+    bool closed = true, floor = true;
+    for (int r = 0; r < kRows; ++r)
+        for (int c = 0; c < kCols; ++c) {
+            if (!open(r, c)) continue;
+            const P2 m = center(r, c);
+            const int side[4][2] = {{0, 1}, {0, -1}, {-1, 0}, {1, 0}};
+            for (const auto& s : side)
+                for (const float off : {-1.5f, 0.f, 1.5f}) {
+                    const P2 e{m.x + float(s[1]) * 2.f + (s[0] ? off : 0.f), m.y - float(s[0]) * 2.f + (s[1] ? off : 0.f)};
+                    closed = closed && walls(e) == (open(r + s[0], c + s[1]) ? 0 : 1);
+                }
+            int slabs = 0;
+            for (const Piece& p : all) slabs += p.kind == SLAB && std::fabs(p.x - m.x) <= kSlabX / 2 && std::fabs(p.y - m.y) <= kSlabY / 2;
+            floor = floor && slabs >= 2;
+        }
+    check(closed, "carte : murs fermes, passages ouverts");
+    check(floor, "carte : sol et plafond partout");
+    check(cells('Z').size() == 4 && cells('P').size() == 1 && gap(cells('P')[0], {kX, kY}) < 0.01f, "carte : depart et apparitions du plan");
+    for (const Machine& m : kMachines) check(!Grid::full({m.x + 1.5f * std::sin(m.heading / 57.29578f), m.y - 1.5f * std::cos(m.heading / 57.29578f)}, 0.3f), "carte : place libre devant chaque machine");
+    // Des centaines de zombies marchent vers une proie au hasard
+    Grid g;
+    check(!g.sees(cells('Z')[0], {kX, kY}) && g.sees({kX - 3, kY}, {kX + 3, kY + 2}), "carte : un mur cache, la salle non");
+    std::mt19937 rng(5);
+    const auto spot = [&](float room) {
+        for (;;) {
+            const P2 p{std::uniform_real_distribution<float>(kLeft, kLeft + kCols * kCell)(rng), std::uniform_real_distribution<float>(kTop - kRows * kCell, kTop)(rng)};
+            bool in = Grid::full(p, room);
+            for (int q = 0; q < 8; ++q) in = in || Grid::full({p.x + room * std::cos(float(q) * 0.785f), p.y + room * std::sin(float(q) * 0.785f)}, 0.f);
+            if (!in) return p;
+        }
+    };
+    int lost = 0, crossed = 0, slow = 0;
+    LARGE_INTEGER f0, f1, hz;
+    QueryPerformanceFrequency(&hz), QueryPerformanceCounter(&f0);
+    int asked = 0;
+    for (int k = 0; k < 3000; ++k) {
+        P2 a = k < 200 ? cells('Z')[size_t(k % 4)] : spot(0.35f);
+        const P2 b = spot(0.35f);
+        const float len = g.walk(a, b);
+        float went = 0.f;
+        while (gap(a, b) > 0.8f && went < 200.f) {
+            P2 to;
+            ++asked;
+            if (!g.next(a, b, &to)) { ++lost; break; }
+            const float d = gap(a, to), s = std::min(0.25f, d);
+            if (d < 0.01f) { ++lost; break; }
+            a = {a.x + (to.x - a.x) / d * s, a.y + (to.y - a.y) / d * s}, went += s;
+            for (int q = 0; q < 8; ++q) crossed += Grid::full({a.x + 0.3f * std::cos(float(q) * 0.785f), a.y + 0.3f * std::sin(float(q) * 0.785f)}, 0.f);
+        }
+        slow += went > len * 1.15f + 2.f;
+    }
+    QueryPerformanceCounter(&f1);
+    printf("carte : %d demandes de chemin, %.3f ms chacune, %d perdus, %d dans un mur, %d detours\n", asked, double(f1.QuadPart - f0.QuadPart) * 1000.0 / double(hz.QuadPart) / asked, lost, crossed, slow);
+    check(!lost && !crossed && !slow, "carte : tous arrivent, sans toucher un mur ni faire de detour");
+    // Zone : ajoutee une fois, jamais ecrite dans zones.txt, ses machines sont dedans
+    const auto keep = g_zones;
+    const int zone = g_zone;
+    sky::addZone(), sky::addZone();
+    check(g_zones.size() == keep.size() + 1 && sky::is(g_zones.back()) && !sky::is(g_zones[0]), "carte : dans la liste, une fois");
+    const Zone z = g_zones.back();
+    check(box3d::spotFor(z.name) && punch::spotFor(z.name) && box3d::distTo(*punch::spotFor(z.name), z.pos) < z.radius, "carte : boite et Pack a Punch places");
+    g_zone = int(g_zones.size()) - 1;
+    sky::reset(z);
+    float gz = 0;
+    check(!sky::on() && !groundZ(kX, kY, kFloor + 1, &gz) && sky::holds(z.pos), "carte : pas de sol avant la construction");
+    g_ready = true;
+    check(groundZ(kX, kY, kFloor + 1, &gz) && gz == kFloor && !sky::holds({kX, kY, 5}), "carte : sol connu");
+    // Apparitions : toujours un des quatre points, loin du joueur
+    bool good = true;
+    std::set<int> used;
+    for (int k = 0; k < 60; ++k) {
+        for (Exit& e : g_exits) e.used = 0;
+        Vector3 v;
+        good = good && sky::spawn({kX, kY, kFloor}, &v);
+        for (int i = 0; i < 4; ++i) if (gap(g_exits[size_t(i)].at, {v.x, v.y}) < 1.4f) used.insert(i);
+        good = good && !Grid::full({v.x, v.y}, 0.4f) && gap({v.x, v.y}, {kX, kY}) > 12.f;
+    }
+    check(good && used.size() == 4, "carte : apparitions aux quatre points du plan");
+    // Decision d'un zombie : contourner, puis attaquer, puis repartir
+    Zombie zo;
+    zo.ped.a = zo.ped.b = 9, zo.runner = true;
+    const P2 s = cells('Z')[0];
+    g_go.clear();
+    const uint64_t t = now();
+    sky::drive(zo, me(), {s.x, s.y, kFloor + 1}, {kX, kY, kFloor + 1}, t);
+    float to[5];
+    check(g_go.size() == 12, "carte : ordre de marche complet");
+    if (g_go.size() == 12) {
+        memcpy(to, &g_go[2], sizeof to);
+        check(g_go[0] == 9 && to[2] == kFloor && to[4] == 2.f && int(g_go[4] >> 32) == -1 && std::fabs(to[1] - s.y) < 1.5f && to[0] > s.x + 8.f, "carte : il longe d'abord le couloir");
+    }
+    g_calls[id::TASK_COMBAT_PED] = 0;
+    sky::drive(zo, me(), {kX + 1.5f, kY, kFloor + 1}, {kX, kY, kFloor + 1}, t + 100);
+    check(zo.engaged && g_calls[id::TASK_COMBAT_PED] == 1, "carte : tout pres, il attaque");
+    g_go.clear();
+    sky::drive(zo, me(), {kX + 5.f, kY, kFloor + 1}, {kX, kY, kFloor + 1}, t + 200);
+    check(!zo.engaged && !g_go.empty(), "carte : le joueur s'eloigne, il repart");
+    for (int k = 1; k < 40; ++k) sky::drive(zo, me(), {kX + 5.f, kY, kFloor + 1}, {kX, kY, kFloor + 1}, t + 200 + uint64_t(k) * 200);
+    check(zo.pushes >= 1, "carte : immobile, le mod le pousse");
+    g_calls[box3d::kDrawLightWithRange] = 0;
+    g_mePos = {kX, kY, kFloor + 1}, sky::frame(now());
+    check(g_calls[box3d::kDrawLightWithRange] == int(lamps().size()) && lamps().size() < 300, "carte : toutes les lampes, a chaque image");
+    windAndLift();
+    g_jobs.clear();
+    g_phase = ::Phase::Wave, g_mePos.z = kFloor - 5, sky::frame(now());
+    check(g_jobs.size() == 1 && g_ready, "carte : tombe sous le sol, remis au depart");
+    g_jobs.clear();
+    g_want = g_ready = false, g_zones = keep, g_zone = zone, g_mePos = {0, -1.4f, 0};
+}
+
+// Dossier « custom map » : cartes trouvees, incompletes, ranges autrement, fichiers abimes.
+std::filesystem::path privateMap() {  // une vraie grande carte, hors du depot : le premier .dat de assets/theatre3d
+    for (const auto& f : std::filesystem::directory_iterator("assets/theatre3d")) if (f.path().extension() == ".dat") return f.path();
+    return {};
+}
+void customTest() {
+    using namespace theatre;
+    namespace fs = std::filesystem;
+    const auto keep = g_zones;
+    const int picked = coop::g_map;
+    const fs::path root = customDir(), perso = root / L"Essai \x00E9t\x00E9";
+    const size_t base = 1;  // la salle de test
+    std::error_code ec;
+    fs::remove_all(root / L"..", ec);
+    g_zones.clear(), g_found.clear();
+    sky::addZone();
+    check(g_zones.size() == base && fs::exists(root / L"README.txt") && broken().empty(), "cartes perso : dossier cree, vide");
+    g_page = 0;
+    const auto line = [](const char* what) { g_page = 0; for (const Row& r : rows()) if (r.label == what) return true; return false; };
+    check(!line(T("CARTE PERSO", "CUSTOM MAP")), "cartes perso : dossier vide, pas de ligne au menu");
+    // Un fichier manque
+    fs::create_directories(perso);
+    fs::copy_file(privateMap(), perso / L"undead_map_essai.dat");
+    Plan p;
+    check(p.load((perso / L"undead_map_essai.dat").c_str()), "cartes perso : .dat lu");
+    const auto touch = [&](const std::wstring& n) { std::ofstream(perso / (L"undead_map_essai" + n)) << "x"; };
+    for (size_t k = 0; k < p.parts.size(); ++k) touch(partFile(int(k)));
+    for (size_t k = 1; k < p.leaves.size(); ++k) touch(leafFile(p.leaves[k].id));
+    scan();
+    check(g_zones.size() == base && broken().size() == 1 && line(T("CARTE PERSO", "CUSTOM MAP")), "cartes perso : incomplete, montree mais pas jouable");
+    touch(leafFile(p.leaves[0].id));
+    scan();
+    check(g_zones.size() == base + 1 && broken().empty() && g_zones.back().name == "Essai \xC3\xA9t\xC3\xA9" && is(g_zones.back()), "cartes perso : complete, nom du dossier");
+    check(mapsOn(P_MAP).size() == base && mapsOn(P_CUSTOM) == std::vector<int>{int(base)}, "cartes perso : chacune dans sa page");
+    const uint32_t map = g_zones.back().map;
+    // Choisie, elle le reste quand la liste bouge ; meme carte en double : une seule fois ; un dossier dans un dossier
+    coop::g_map = int(base);
+    g_zones.push_back(Zone{"Autre", {}, 0.f, 100.f});
+    fs::create_directories(root / L"Double" / L"Double");
+    for (const auto& f : fs::directory_iterator(perso)) fs::copy_file(f, root / L"Double" / L"Double" / f.path().filename());
+    scan();
+    check(g_zones.size() == base + 2 && find(map) == int(base) + 1 && coop::g_map == int(base) + 1, "cartes perso : choix garde, doublon ignore");
+    fs::remove_all(perso);
+    scan();
+    check(find(map) >= 0 && g_zones.back().name == "Double" && prepare(g_zones.back()) && g_stem.find(L"Double\\Double") != std::wstring::npos, "cartes perso : dossier dans un dossier");
+    // Fichiers abimes : refuses, jamais de plantage
+    std::ifstream in_(root / L"Double" / L"Double" / L"undead_map_essai.dat", std::ios::binary);
+    const std::string good((std::istreambuf_iterator<char>(in_)), {});
+    in_.close();
+    const fs::path bad = root / L"bad.dat";
+    int crash = 0, taken = 0;
+    for (int k = 0; k < 60; ++k) {
+        std::string d = good;
+        if (k < 10) d.resize(good.size() * size_t(k) / 10);
+        else if (k < 42) d[size_t(4 + k - 10)] = char(0xFF);
+        else for (int q = 0; q < 200; ++q) d[size_t(g_rng()) % d.size()] = char(g_rng());
+        std::ofstream(bad, std::ios::binary) << d;
+        Plan q;
+        if (q.load(bad.c_str())) { ++taken; float g; q.ground(0, 0, 5, &g); q.walk(q.at(q.exits[0]), q.start); crash += q.machines.size() < kMachineCount; }
+    }
+    check(!crash && taken < 20, "cartes perso : fichiers abimes supportes");
+    std::ofstream(bad, std::ios::binary) << good.substr(0, 1000);
+    scan();
+    check(broken() == std::vector<std::string>{"bad"}, "cartes perso : .dat abime, signale");
+    // Partie en cours : rien ne bouge. Carte enlevee : on ne lance pas
+    const Zone gone = g_zones.back();
+    fs::remove_all(root / L"Double");
+    g_phase = ::Phase::Wave, scan(), g_phase = ::Phase::Off;
+    check(find(map) >= 0, "cartes perso : liste figee pendant une partie");
+    scan();
+    check(find(map) < 0 && coop::g_map == 0 && !prepare(gone) && !g_big, "cartes perso : enlevee, choix remis au debut");
+    g_zones.push_back(gone);
+    startMode(int(g_zones.size()) - 1);
+    check(g_phase == ::Phase::Off && g_jobs.empty(), "cartes perso : enlevee, la partie ne se lance pas");
+    // Pour la suite des tests
+    fs::remove(bad);
+    fs::create_directories(perso);
+    std::ofstream(perso / L"undead_map_essai.dat", std::ios::binary) << good;
+    for (size_t k = 0; k < p.parts.size(); ++k) touch(partFile(int(k)));
+    for (const Leaf& l : p.leaves) touch(leafFile(l.id));
+    g_found.clear(), g_zones = keep, coop::g_map = picked, g_loaded = 0;
+}
+
+void theatreTest() {
+    using namespace theatre;
+    const auto keep = g_zones;
+    const int zone = g_zone;
+    const std::wstring dir = g_dir;
+    sky::addZone();
+    check(g_zones.back().map != 0 && prepare(g_zones.back()), "theatre : plan lu");
+    if (!g_plan.ready()) return;
+    // Plan
+    check(g_plan.leaves.size() == 20 && g_plan.lamps.size() <= 384, "theatre : 20 battants, lampes sous la limite du jeu");
+    check(std::size(kHosts) >= g_plan.parts.size() + 8 && std::size(kLeafHosts) >= g_plan.leaves.size() + 8, "theatre : assez d'objets a remplacer");
+    std::set<uint64_t> once;
+    size_t many = 0;
+    for (const auto* l : {&kHosts}) for (const uint64_t h : *l) once.insert(h), ++many;
+    for (const uint64_t h : kLeafHosts) once.insert(h), ++many;
+    for (const uint64_t h : perks::kHosts) once.insert(h), ++many;
+    for (const uint64_t h : punch::kHosts) once.insert(h), ++many;
+    for (const uint64_t h : box3d::load::kBoxHosts) once.insert(h), ++many;
+    for (const uint64_t h : box3d::load::kLidHosts) once.insert(h), ++many;
+    check(once.size() == many, "theatre : aucun objet pris deux fois");
+    // Portes fermees : on ne quitte pas le hall ; chaque salle s'ouvre, et rien n'apparait derriere une porte fermee
+    {
+        const int gates = int(g_plan.prices.size());
+        const auto reach = [&] {
+            std::set<int> r;
+            const V from = g_plan.start;
+            for (const int32_t e : g_plan.exits) if (g_plan.walk(g_plan.at(e), from) < kFar) r.insert(g_plan.nodes[size_t(e)].room);
+            return r;
+        };
+        g_plan.lockAll();
+        check(gates == 9 && reach() == std::set<int>{0}, "theatre : tout verrouille, seul le hall est accessible");
+        int stray = 0, got = 0, same_ = 0;
+        std::mt19937 rng(4);
+        for (int k = 0; k < 3000; ++k) {
+            const V a = g_plan.at(int(rng() % g_plan.nodes.size())), b = g_plan.at(int(rng() % g_plan.nodes.size()));
+            const int ra = g_plan.room(a), rb = g_plan.room(b);
+            if (ra >= 0 && rb >= 0 && ra != rb && g_plan.sees(a, b)) ++stray;
+        }
+        check(!stray, "theatre : personne ne voit a travers une porte fermee");
+        // toutes les suites d'achats finissent par tout ouvrir, et chaque porte achetable donne vraiment sur une salle ouverte
+        for (int run = 0; run < 12; ++run) {
+            g_plan.lockAll();
+            size_t before = 1;
+            for (int n = 0; n < gates; ++n) {
+                std::vector<int> can;
+                for (int gt = 0; gt < gates; ++gt) {
+                    if (g_plan.isOpen(gt)) continue;
+                    for (const Leaf& l : g_plan.leaves) {
+                        if (l.gate != gt) continue;
+                        const V m = Door::middle(l);
+                        bool near_ = false;
+                        for (const float s : {-1.f, 1.f}) near_ = near_ || g_plan.walk({m.x + (Door::alongX(l) ? 0.f : s), m.y + (Door::alongX(l) ? s : 0.f), m.z}, g_plan.start) < kFar;
+                        if (near_) { can.push_back(gt); break; }
+                    }
+                }
+                if (can.empty()) { ++got; break; }
+                g_plan.unlock(can[size_t(rng()) % can.size()], rng() % 2 ? 1 : -1);
+                const size_t after = reach().size();
+                same_ += after < before, before = after;
+            }
+            got += reach().size() != 11;
+        }
+        check(!got && !same_, "theatre : quel que soit l'ordre d'achat, toutes les salles s'ouvrent");
+        g_plan.lockAll();
+        for (int gt = 0; gt < gates; ++gt) g_plan.unlock(gt, 1);
+    }
+    // Chemins : chaque apparition mene au depart et a chaque machine, sans jamais quitter les cases ni rester sur place
+    LARGE_INTEGER hz, f0, f1;
+    QueryPerformanceFrequency(&hz);
+    std::vector<V> goals{g_plan.start};
+    for (const Spot6& m : g_plan.machines) { const float a = m.heading / 57.29578f; goals.push_back({m.x + std::sin(a) * (m.hy + 0.7f), m.y - std::cos(a) * (m.hy + 0.7f), m.z}); }
+    int lost = 0, off = 0, slow = 0, asked = 0;
+    double most = 0;
+    for (const V& goal : goals)
+        for (const int32_t e : g_plan.exits) {
+            V a = g_plan.at(e);
+            const float len = g_plan.walk(a, goal);
+            float went = 0;
+            if (len >= kFar) { ++lost; continue; }
+            while (flat(a, goal) > 0.9f || std::fabs(a.z - goal.z) > 1.f) {
+                V to;
+                QueryPerformanceCounter(&f0);
+                const bool ok = g_plan.next(a, goal, &to);
+                QueryPerformanceCounter(&f1), ++asked;
+                most = std::max(most, double(f1.QuadPart - f0.QuadPart) * 1000.0 / double(hz.QuadPart));
+                const float d = flat(a, to);
+                if (!ok || d < 0.01f || went > len * 1.3f + 8.f) { ++lost; if (lost < 6) printf("  perdu en %.1f %.1f %.1f vers %.1f %.1f %.1f (%d, %.2f)\n", a.x, a.y, a.z, goal.x, goal.y, goal.z, ok, d); break; }
+                const float s = std::min(0.3f, d);
+                V b{a.x + (to.x - a.x) / d * s, a.y + (to.y - a.y) / d * s, a.z};
+                const int k = g_plan.find(b, false, 0.6f, 0.75f);
+                if (k < 0) { ++off; break; }
+                b.z = g_plan.nodes[size_t(k)].z, went += s, a = b;
+            }
+            slow += went > len * 1.1f + 3.f;
+        }
+    printf("theatre : %d demandes, %d perdus, %d hors du sol, %d detours, %.2f ms au plus\n", asked, lost, off, slow, most);
+    check(!lost && !off && !slow && most < 12.0, "theatre : de partout, on arrive au depart et aux machines, sur les escaliers aussi");
+    V up{0.1f, -17, 6.3f}, low{0.1f, -17, 2.1f};
+    check(!g_plan.sees(up, low), "theatre : un etage ne voit pas l'autre");
+    float gz = 0;
+    check(g_plan.ground(0.1f, -17.f, 7.5f, &gz) && gz > 5.5f && g_plan.ground(0.1f, -17.f, 3.5f, &gz) && gz < 4.f, "theatre : le sol depend de l'etage");
+    // Battants : s'ouvrent en s'eloignant de l'acheteur, restent ouverts, ne bouchent pas le passage
+    int bad = 0;
+    for (const Leaf& l : g_plan.leaves)
+        for (const int side : {1, -1}) {
+            Door d;
+            const bool x = Door::alongX(l);
+            const V mid = Door::middle(l), me2{mid.x + (x ? 0.f : float(side)), mid.y + (x ? float(side) : 0.f), mid.z};
+            int s2 = 0;
+            bad += std::fabs(Door::gap(l, me2, &s2) - 1.f) > 0.15f || s2 != side;
+            bad += Door::gap(l, {me2.x, me2.y, me2.z + 4.3f}, &s2) < 90.f;  // a l'etage du dessus
+            const float near0 = Door::away(l, 0, me2);
+            d.goal = Door::turn(l, side);
+            int frames = 0;
+            for (; d.step(0.016f) && frames < 400; ++frames) {}
+            bad += std::fabs(d.angle) != Door::kOpen || frames > 120 || d.step(0.016f);
+            const float r = Door::end(l), sn = std::sin(d.angle);
+            bad += (x ? r * sn : -r * sn) * float(side) >= 0;       // parti du cote oppose
+            bad += Door::away(l, d.angle, me2) < near0 - 0.4f;
+        }
+    check(!bad, "theatre : battants, s'ouvrent en s'eloignant et restent la");
+    // Fiche d'un modele : agrandie puis rendue ; laissee si elle est bizarre
+    float card[12] = {0, 0, 1, 2.3f, -1, -1, 0, 7, 1, 1, 2, 7}, was[12];
+    memcpy(was, card, sizeof was);
+    Card c;
+    check(grow(card, {-10, -8, -6}, {12, 8, 6}, &c) && c.ball && card[4] == -10 && card[8] == 12 && card[7] == 7 && card[0] == 1 && card[3] > 14.f && !memcmp(c.was, was, sizeof was), "theatre : taille declaree agrandie");
+    card[8] = -50;
+    memcpy(was, card, sizeof was);
+    check(!grow(card, {-1, -1, -1}, {1, 1, 1}, &c) && !memcmp(card, was, sizeof was), "theatre : fiche bizarre, rien ecrit");
+    // En jeu
+    sky::addZone(), sky::addZone();
+    const Zone z = g_zones.back();
+    check(theatre::is(z) && sky::is(z) && !sky::isRoom(z), "theatre : dans la liste");
+    check(int(std::count_if(g_zones.begin(), g_zones.end(), [](const Zone& q) { return theatre::is(q); })) == 1, "theatre : une seule fois");
+    check(box3d::spotFor(z.name) && punch::spotFor(z.name) && box3d::distTo(*punch::spotFor(z.name), z.pos) < z.radius, "theatre : boite et Pack a Punch places");
+    g_zone = int(g_zones.size()) - 1;
+    sky::reset(z);
+    check(g_big && sky::holds(z.pos) && !sky::holds({kX, kY, 5}) && !sky::on(), "theatre : choisi, pas encore pose");
+    sky::g_ready = true;
+    check(!sky::level() && groundZ(z.pos.x, z.pos.y, z.pos.z + 1, &gz) && std::fabs(gz - z.pos.z) < 0.3f, "theatre : sol connu");
+    int spots = 0;
+    for (int k = 0; k < 40; ++k) {
+        for (uint64_t& u : g_used) u = 0;
+        Vector3 v;
+        const Vector3 who{z.pos.x, z.pos.y, z.pos.z + 0.95f};
+        spots += sky::spawn(who, &v) && g_plan.walk(in(v), in(z.pos)) > 8.9f && g_plan.find(in(v), true, 0.3f, 0.4f) >= 0;
+    }
+    check(spots == 40, "theatre : apparitions, loin et sur le sol");
+    Zombie zo;
+    zo.ped.a = zo.ped.b = 9;
+    const V far_ = g_plan.at(g_plan.exits[0]);
+    const uint64_t t = now();
+    g_go.clear();
+    sky::drive(zo, me(), Vector3{far_.x + kX, far_.y + kY, far_.z + kZ + 0.95f}, Vector3{z.pos.x, z.pos.y, z.pos.z + 0.95f}, t);
+    check(g_go.size() == 12 && !zo.engaged && flat(in(zo.prey), far_) > 0.4f, "theatre : il part vers le joueur");
+    g_calls[id::TASK_COMBAT_PED] = 0;
+    sky::drive(zo, me(), Vector3{z.pos.x + 1.4f, z.pos.y, z.pos.z + 0.95f}, Vector3{z.pos.x, z.pos.y, z.pos.z + 0.95f}, t + 100);
+    check(zo.engaged && g_calls[id::TASK_COMBAT_PED] == 1, "theatre : tout pres, il attaque");
+    // Apparitions pendant que tout est ferme : le joueur dans le hall, jamais ailleurs que dans le hall
+    int wrong = 0;
+    for (int k = 0; k < 60; ++k) {
+        for (uint64_t& u : g_used) u = 0;
+        Vector3 v;
+        if (!sky::spawn({z.pos.x, z.pos.y, z.pos.z + 0.95f}, &v) || g_plan.room(in(v)) != 0) ++wrong;
+    }
+    check(!wrong, "theatre : aucun zombie derriere une porte fermee");
+    // Enfonce, jusqu'a tres profond : remis a son etage
+    {
+        Zombie s;
+        s.ped.a = s.ped.b = 9;
+        int miss = 0;
+        const uint64_t set = id::SET_ENTITY_COORDS_NO_OFFSET;
+        for (const int32_t e : g_plan.exits) {
+            const V v = g_plan.at(e);
+            const uint64_t q = now() + 5000;
+            s.grounded = false, s.liftedAt = 0;
+            const auto high = [&](float h, uint64_t when) { g_mePos = {v.x + kX, v.y + kY, v.z + kZ + h}, g_calls[set] = g_calls[id::SET_ENTITY_VELOCITY] = 0, sky::lift(s, when); return g_calls[set]; };
+            miss += high(0.95f, q) != 0;
+            for (const float h : {0.4f, -0.6f, -1.9f, -6.f}) {
+                const int moved = high(h, q + 100);
+                if (moved != 1 || g_calls[id::SET_ENTITY_VELOCITY] != 1 || g_at[9].z - (v.z + kZ) < 0.75f || g_at[9].z - (v.z + kZ) > 0.95f) printf("  %.2f %.2f %.2f salle %d, hauteur %.1f : %d, %.2f\n", v.x, v.y, v.z, g_plan.nodes[size_t(e)].room, h, moved, g_at[9].z - (v.z + kZ));
+                miss += moved != 1 || g_calls[id::SET_ENTITY_VELOCITY] != 1;
+                const float up = g_at[9].z - (v.z + kZ);
+                miss += up < 0.75f || up > 0.95f;
+            }
+            miss += high(0.95f, q + 9000) != 0;
+        }
+        if (miss) printf("  enfonces mal releves : %d\n", miss);
+        check(!miss, "theatre : enfonce de 0,5 a 7 m, remis debout au bon etage, sans elan");
+    }
+    // Achats, solo
+    {
+        g_phase = ::Phase::Wave, g_loading = false;
+        check(here(), "theatre : boutique ouverte");
+        const auto kept = g_carry;
+        const uint32_t held = g_held;
+        g_carry = {0x5875B5DCu}, g_owned.clear();
+        check(giveStartGun(me()) && g_held == 0x5875B5DCu && g_owned == std::vector<uint32_t>{0x5875B5DCu}, "depart : pistolet seul, en main");
+        g_carry = kept, g_held = held, g_owned.clear();
+        shopReset();
+        const auto stand = [&](const Leaf& l, float side) { const V m = Door::middle(l); g_mePos = {m.x + kX + (Door::alongX(l) ? 0.f : side), m.y + kY + (Door::alongX(l) ? side : 0.f), m.z + kZ + 0.95f}; };
+        const Leaf& l = *std::find_if(g_plan.leaves.begin(), g_plan.leaves.end(), [](const Leaf& q) { return q.gate == 0; });
+        stand(l, 1.f);
+        g_money = 100;
+        check(use() && !g_plan.isOpen(0) && g_money == 100, "theatre : pas assez d'argent, porte fermee");
+        g_money = 2000;
+        drawShop();
+        check(use() && g_plan.isOpen(0) && g_money == 2000 - g_plan.prices[0], "theatre : porte achetee");
+        check(!use() && g_money == 2000 - g_plan.prices[0], "theatre : jamais payee deux fois");
+        int bad2 = 0;
+        std::set<int> kinds;
+        for (const Gun& g : g_plan.guns) {
+            kinds.insert(g.kind);
+            g_mePos = {g.at.x + g.nx * 0.6f + kX, g.at.y + g.ny * 0.6f + kY, g.floor + kZ + 0.95f};
+            const uint32_t w = gunHash(g.kind);
+            const int price = kWall[g.kind].price;
+            g_carry.erase(w), g_jobs.clear(), g_money = 5000, g_buying = false;
+            bad2 += gunNear(in(g_mePos)) == nullptr || (gunNear(in(g_mePos)) && gunNear(in(g_mePos))->kind != g.kind);
+            bad2 += !use() || g_money != 5000 - price || g_jobs.size() != 1;
+            g_jobs.clear(), g_buying = false, g_carry.insert(w), g_money = 5000;
+            drawShop();
+            const bool knife = g.kind == 9;
+            bad2 += !use() || g_money != (knife ? 5000 : 5000 - price / 2) || g_jobs.size() != (knife ? 0u : 1u);
+            g_mePos.z += 4.f;
+            bad2 += gunNear(in(g_mePos)) != nullptr;  // depuis l'etage du dessus
+            g_carry.erase(w), g_jobs.clear(), g_buying = false;
+        }
+        check(!bad2 && kinds.size() == std::size(kWall), "theatre : 11 armes murales, puis leurs munitions a moitie prix");
+        g_phase = ::Phase::Off;
+        g_plan.lockAll();
+    }
+    g_leaves.assign(g_plan.leaves.size(), me());
+    g_doors.assign(g_plan.leaves.size(), Door{}), g_solid.assign(g_plan.leaves.size(), 1);
+    const Leaf& l = g_plan.leaves[0];
+    openGate(l.gate, 1);
+    g_mePos = {l.hinge.x + kX + 0.8f, l.hinge.y + kY + 0.8f, l.hinge.z + l.lo.z + kZ + 0.95f};
+    g_calls[box3d::kDrawLightWithRange] = g_calls[id::SET_ENTITY_COLLISION] = 0;
+    sky::frame(now() + 1000), sky::frame(now() + 1100);
+    check(g_calls[box3d::kDrawLightWithRange] == int(g_plan.lamps.size()) * 2 && g_calls[id::SET_ENTITY_COLLISION] >= 1 && g_doors[0].angle != 0, "theatre : lampes et porte a chaque image");
+    for (int k = 2; k < 40; ++k) sky::frame(now() + 1000 + uint64_t(k) * 50);
+    check(g_solid[0] == 1 && std::fabs(g_doors[0].angle) == Door::kOpen, "theatre : ouverte, elle arrete de nouveau les corps");
+    g_jobs.clear();
+    g_phase = ::Phase::Wave;
+    g_mePos = {z.pos.x, z.pos.y, z.pos.z + 0.95f}, sky::frame(now() + 4000);
+    check(g_jobs.empty() && g_haveLast, "theatre : debout, on retient l'endroit");
+    g_climbs = true, g_mePos.x += 0.6f, sky::frame(now() + 4100), g_climbs = false;
+    check(g_at[1].z > kZ && std::fabs(g_at[1].x - z.pos.x) < 0.3f && g_jobs.empty(), "theatre : escalade coupee, remis ou il marchait");
+    g_mePos.z = kZ - 9, sky::frame(now() + 9000);
+    check(g_jobs.size() == 1, "theatre : tombe, remis ou il etait");
+    g_jobs.clear(), g_leaves.clear();
+    sky::g_want = sky::g_ready = false, sky::g_falls = 0, sky::g_fellAt = 0, g_big = false, g_zones = keep, g_zone = zone, g_mePos = {0, -1.4f, 0};
+}
+
 // Les vraies positions : dans la zone, et la boite loin des quatre points d'apparition.
 void spotsTest() {
     const struct { const char* zone; float x, y, r, cap; } k[] = {
@@ -209,6 +1095,12 @@ void spotsTest() {
         const box3d::V3 f = box3d::toWorld(*s, {0, -1, 0});
         check(std::hypot(f.x - s->pos.x + std::sin(z.cap), f.y - s->pos.y - std::cos(z.cap)) < 0.01f, "face avant du bon cote");
         printf("%s : %.1f m du depart\n", z.zone, d);
+        if (const box3d::Spot* m = punch::spotFor(z.zone)) {
+            const float away = std::hypot(m->pos.x - z.x, m->pos.y - z.y), gap = std::hypot(m->pos.x - s->pos.x, m->pos.y - s->pos.y);
+            check(away < z.r - 10.f && away > 4.f, "punch : dans la zone, loin du depart");
+            check(gap > 2.f * punch::kUseDist + 1.f, "punch : la touche ne sert jamais aux deux machines");
+            printf("%s : pack a punch a %.1f m du depart, %.1f m de la boite\n", z.zone, away, gap);
+        }
     }
 }
 
@@ -296,11 +1188,158 @@ void coopTest(const box3d::Spot& s) {
     g.close(), coop::S.close();
     coop::g_game = false;
 }
+
+// Portes a plusieurs, en vrai reseau local : l'hote decide, tout le monde voit la meme chose, personne ne paie pour rien.
+void doorsCoopTest() {
+    using namespace theatre;
+    const auto keep = g_zones;
+    const int zone = g_zone;
+    g_phase = ::Phase::Off, g_zones.clear(), sky::addZone();
+    g_zone = int(g_zones.size()) - 1;
+    check(g_zones.back().map && prepare(g_zones.back()), "coop : carte perso lue");
+    sky::reset(g_zones.back()), sky::g_ready = true;
+    std::string err;
+    uint16_t port = 0;
+    for (uint16_t p = 47831; p < 47851 && !port; ++p) if (coop::S.host(p, "Hote", 0, &err)) port = p;
+    net::Session g;
+    check(port && g_big && g.join({0x7F000001u, port, coop::S.token()}, "Invite", 0, &err), "portes : partie a deux");
+    std::vector<DoorsMsg> seen_;
+    const auto pump = [&](int ms) {
+        for (const uint64_t end = now() + uint64_t(ms); now() < end; Sleep(2)) {
+            coop::S.poll(now()), g.poll(now());
+            for (const net::Event& e : coop::S.take()) if (e.kind == net::Event::Data) shopData(e.from, e.data);
+            for (const net::Event& e : g.take()) {
+                if (e.kind != net::Event::Data || e.data[0] != kMsgDoors) continue;
+                net::Reader r(e.data);
+                r.u8();
+                DoorsMsg m;
+                m.open = r.u16(), m.sides = r.u16(), m.gate = r.u8(), m.buyer = r.u8();
+                if (!r.bad) seen_.push_back(m);
+            }
+            coop::S.flush(now()), g.flush(now());
+        }
+    };
+    pump(400);
+    coop::g_game = true, g_phase = ::Phase::Wave, g_money = 5000;
+    coop::g_mates[1] = {};
+    coop::g_mates[1].used = coop::g_mates[1].fresh = true;
+    const auto front = [&](int gate) {
+        for (const Leaf& l : g_plan.leaves) if (l.gate == gate) { const V m = Door::middle(l); return Vector3{m.x + kX + (Door::alongX(l) ? 0.f : 1.f), m.y + kY + (Door::alongX(l) ? 1.f : 0.f), m.z + kZ + 0.95f}; }
+        return Vector3{};
+    };
+    const auto ask = [&](int gate) { net::Writer w; w.u8(kMsgBuy).u8(uint8_t(gate)).u8(1); g.sendReliable(0, w.b); pump(80); };
+    coop::g_mates[1].pos = front(5);
+    ask(1);
+    check(!g_plan.isOpen(1) && seen_.size() == 1 && seen_[0].buyer == 255 && !seen_[0].open, "portes : invite trop loin, refuse et rembourse");
+    coop::g_mates[1].pos = front(1);
+    ask(1);
+    check(g_plan.isOpen(1) && g_money == 5000 && seen_.size() == 2 && seen_[1].open == 2 && seen_[1].buyer == 1 && seen_[1].sides == 2, "portes : l'invite ouvre pour tout le monde, l'hote ne paie rien");
+    ask(1);
+    check(seen_.size() == 3 && seen_[2].buyer == 255 && seen_[2].open == 2, "portes : deja ouverte, la seconde demande est remboursee");
+    g_mePos = front(0);
+    check(use() && g_plan.isOpen(0) && g_money == 5000 - g_plan.prices[0], "portes : l'hote ouvre");
+    pump(80);
+    check(seen_.size() == 4 && seen_[3].open == 3 && seen_[3].buyer == 0, "portes : l'invite voit celle de l'hote");
+    net::Writer bad;
+    bad.u8(kMsgBuy).u8(200).u8(1);
+    g.sendReliable(0, bad.b), g.sendReliable(0, {kMsgBuy}), pump(80);
+    check(g_plan.opened() == 3, "portes : demandes abimees ignorees");
+    g.close(), coop::S.close();
+    // Cote invite
+    {
+        net::Session h;
+        uint16_t q = 0;
+        for (uint16_t p = 47851; p < 47871 && !q; ++p) if (h.host(p, "Hote", 0, &err)) q = p;
+        g_plan.lockAll(), g_sides = 0;
+        check(q && coop::S.join({0x7F000001u, q, h.token()}, "Invite", 0, &err), "portes : invite");
+        int asked = 0;
+        const auto pump2 = [&](int ms) {
+            for (const uint64_t end = now() + uint64_t(ms); now() < end; Sleep(2)) {
+                h.poll(now()), coop::S.poll(now());
+                for (const net::Event& e : h.take()) if (e.kind == net::Event::Data && e.data[0] == kMsgBuy) ++asked;
+                for (const net::Event& e : coop::S.take()) if (e.kind == net::Event::Data) shopData(e.from, e.data);
+                h.flush(now()), coop::S.flush(now());
+            }
+        };
+        pump2(400);
+        const auto state = [&](uint16_t open, int gate, int buyer) { net::Writer w; w.u8(kMsgDoors).u16(open).u16(open).u8(uint8_t(gate)).u8(uint8_t(buyer)); h.sendReliable(-1, w.b); pump2(80); };
+        check(coop::guestGame(), "portes : on est l'invite");
+        const int price = g_plan.prices[0];
+        g_money = 5000, g_mePos = front(0);
+        check(use() && g_money == 5000 - price && !g_plan.isOpen(0), "portes : invite, payee d'avance, fermee jusqu'a la reponse");
+        use(), pump2(80);
+        check(asked == 1 && g_money == 5000 - price, "portes : une seule demande a la fois");
+        state(1, 0, coop::mySlot());
+        check(g_plan.isOpen(0) && g_money == 5000 - price && g_asked < 0, "portes : invite servi");
+        g_mePos = front(1), use(), pump2(40), state(3, 1, 0);
+        check(g_plan.isOpen(1) && g_money == 5000 - price, "portes : devance par l'hote, argent rendu");
+        const int m0 = g_money;
+        g_mePos = front(2), use(), g_askedAt -= 9000, shopFrame(now());
+        check(!g_plan.isOpen(2) && g_money == m0, "portes : l'hote ne repond pas, argent rendu");
+        h.close(), coop::S.close();
+    }
+    coop::g_game = false, g_phase = ::Phase::Off;
+    g_leaves.clear();
+    sky::g_want = sky::g_ready = false, g_big = false, g_zones = keep, g_zone = zone, g_mePos = {0, -1.4f, 0};
+    g_jobs.clear();
+}
+
+// Fin du chargement : on ne rend la main qu'une fois tout pose et les images regulieres.
+void loadingTest() {
+    g_phase = ::Phase::Preparing;
+    g_prep = Prep{77};
+    uint64_t t = 1000;
+    bool done = false;
+    int n = 0;
+    for (; !done && n < 2000; ++n) t += 16, done = settled(16, t);
+    check(done && t > 2900 && t < 3300, "chargement : images regulieres pendant 2 s, puis on joue");
+    g_prep = Prep{77}, t = 1000, done = false;
+    for (n = 0; !done && n < 2000; ++n) { const double ms = n && n < 200 && n % 20 == 0 ? 180 : 16; t += uint64_t(ms), done = settled(ms, t); }
+    check(done && t > 1000 + 180 * 9 + 171 * 16 + 1900, "chargement : tant qu'il y a des a-coups, on attend");
+    g_prep = Prep{77}, t = 1000, done = false;
+    for (n = 0; !done && n < 2000; ++n) t += 90, done = settled(90, t);
+    check(done && t < 3500, "chargement : un PC lent mais regulier n'attend pas");
+    g_prep = Prep{77}, t = 1000, done = false;
+    for (n = 0; !done && n < 2000; ++n) { const double ms = n % 10 ? 16 : 300; t += uint64_t(ms), done = settled(ms, t); }
+    check(done && t < 14000, "chargement : 12 s d'attente au plus");
+    g_jobs.clear(), g_loading = false;
+    perks::g_setting = true;
+    g_prep = Prep{now()};
+    loadRest(g_prep.startedAt);
+    check(g_loading && g_jobs.size() == 1, "chargement : machines pas finies, l'ecran reste");
+    g_jobs.clear();
+    loadRest(g_prep.startedAt + 1);
+    check(g_jobs.empty(), "chargement : ancienne partie, rien");
+    // Un seul ecran : la carte posee, il reste jusqu'a finishStart
+    for (const bool cover : {true, false}) {
+        g_zones.push_back({"Essai 2", {5, 5, 5}, 0.f, 50.f});
+        g_cover = cover, g_loading = false;
+        const uint64_t keep = g_prep.startedAt;
+        g_prep.startedAt = 0;
+        g_loading = true;
+        teleportTo(Vector3{5, 5, 5}, 0.f);
+        check(g_loading == cover, cover ? "chargement : la zone est la, l'ecran ne s'enleve pas" : "teleportation simple : l'ecran s'enleve");
+        g_prep.startedAt = keep, g_zones.pop_back();
+    }
+    g_jobs.clear();
+    g_phase = ::Phase::Stopping, loadRest(g_prep.startedAt);
+    check(g_jobs.empty(), "chargement : partie arretee, on n'insiste pas");
+    cine::g_step = cine::S_SKY, cine::g_id = 5, loadRest(g_prep.startedAt);
+    check(!cine::on() && g_jobs.empty(), "chargement : arrete dans le ciel, la camera est rendue");
+    // Avec la camera : elle attend dans le ciel tant que tout n'est pas la
+    g_phase = ::Phase::Preparing, cine::g_step = cine::S_SKY, cine::g_ready = false;
+    loadRest(g_prep.startedAt);
+    check(!cine::g_ready && !g_loading && g_jobs.size() == 1, "chargement : la camera reste dans le ciel, pas d'ecran");
+    cine::g_step = cine::S_OFF, g_jobs.clear();
+    perks::g_setting = false, g_loading = false, g_phase = ::Phase::Off;
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    g_dir = (std::filesystem::temp_directory_path() / (L"undead_gametest_" + std::to_wstring(GetCurrentProcessId()))).wstring();
+    std::filesystem::create_directories(g_dir);
     g_zones.push_back({"Essai", {}, 0.f, 120.f});
     g_zone = 0;
     ov::overlayBeginFrame();
@@ -308,11 +1347,10 @@ int main() {
     ui::g_measure = [](const char* t, float size, int, float) { return float(strlen(t)) * size * 0.3f; };
     box3d::Spot s;
     s.set = true, s.heading = 30;
-    spotsTest();
-    solo(s);
-    musicTest();
-    armsTest(s);
-    coopTest(s);
+    // 1 : boite, machines, carte ; 2 : theatre et chargement ; rien : tout
+    const int part = argc > 1 ? atoi(argv[1]) : 0;
+    if (part != 2) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), skyTest(), coopTest(s);
+    if (part != 1) customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);
     return g_fail != 0;
 }

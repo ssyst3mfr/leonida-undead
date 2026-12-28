@@ -83,7 +83,9 @@ void removeEntities() {
     SetEnvironmentVariableW(kFlag, nullptr);
 }
 
+bool g_arming = false;  // des armes 3D restent a charger
 void end() {  // worker
+    g_arming = false;
     ready = false;  // avant tout ce qui attend
     ++g_run;
     box3d::fxReset();
@@ -93,8 +95,11 @@ void release() { box3d::restoreArms(), box3d::restore(); }  // worker, apres end
 
 // Une arme par travail : les zombies et les achats passent entre deux. Le premier modele que le jeu ne charge pas arrete
 // tout (5 s d'attente chacun) ; les armes sans objet gardent leur image.
+bool loading() { return g_arming; }
 void nextArm(int i, unsigned run, int made) {
-    if (run != g_run || !ready) return;
+    if (run != g_run) return;
+    if (!ready || i >= kBoxModels) g_arming = false;
+    if (!ready) return;
     if (i >= kBoxModels) {
         logf("boite 3D : %d/%d armes en 3D", made, kBoxModels);
         return;
@@ -110,6 +115,7 @@ void nextArm(int i, unsigned run, int made) {
         if (ok) a.ready = true, ++made;
         else if (why == "modele pas charge") {
             logf("boite 3D : arme %s, %s ; les autres gardent leur image", kBoxModel[i], why.c_str());
+            g_arming = false;
             return;
         }
     }
@@ -153,6 +159,7 @@ void begin() {  // worker, pendant la preparation
     place(lid, box3d::lidPose(*spot, box3d::kLidClosedDeg));
     ready = true;  // en dernier : la fibre principale ne voit que du fini
     logf("boite 3D : posee");
+    g_arming = true;
     post([run = g_run] { nextArm(0, run, 0); });
 }
 

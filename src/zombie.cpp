@@ -8,7 +8,7 @@
 //  - aucune police, aucun indice de recherche ;
 //  - vagues de zombies qui marchent ou courent vers le joueur et l'attaquent au corps a corps, point rouge sur la
 //    minimap et la carte ;
-//  - armes retirees au depart, batte de baseball donnee, armes rendues a la fin ;
+//  - armes retirees au depart, pistolet donne, armes rendues a la fin ;
 //  - argent par zombie tue et par manche terminee, boutique d'armes et d'equipement ;
 //  - bandeau en haut au centre : manche, argent, zombies restants.
 //
@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <queue>
 #include <functional>
 #include <random>
 #include <string>
@@ -55,6 +56,8 @@ namespace {
 #include "box3d_logic.h"
 #include "box3d_net.h"
 #include "box3d_geom.h"
+#include "skyplan.h"
+#include "theatreplan.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Natives (ids de la build 1.0.2.1)
@@ -141,6 +144,8 @@ constexpr uint64_t GET_PED_AMMO_TYPE_FROM_WEAPON = 0xCD94608B80152C74ull;
 constexpr uint64_t GET_MAX_AMMO = 0x85DF36CC23E9EDD3ull;
 constexpr uint64_t SET_PED_AMMO_BY_TYPE = 0xEE189281A02E1E0Full;
 constexpr uint64_t GET_PED_AMMO_BY_TYPE = 0xAA86B93EC62DDFCEull;
+constexpr uint64_t CLEAR_PED_SECONDARY_TASK = 0x06DF28F8E8931309ull;
+constexpr uint64_t CLEAR_PED_TASKS = 0xE9500D321E10C3EDull;
 constexpr uint64_t IS_WEAPON_VALID = 0xA30CCB4C6C838EE9ull;
 constexpr uint64_t GET_WEAPONTYPE_GROUP = 0xAE6600DA1235EB35ull;
 constexpr uint64_t REMOVE_PED_WEAPONS_OF_TYPE = 0xEA2BB98924C11E6Cull;  // (ped, carry class)
@@ -315,7 +320,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "1.8.0";
+constexpr const char* kVersion = "2.0.0";
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -471,7 +476,9 @@ float dist(Vector3 a, Vector3 b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+namespace sky { bool ground(float x, float y, float fromZ, float* z); }  // carte construite par le mod : skymap.h
 bool groundZ(float x, float y, float fromZ, float* z) {
+    if (sky::ground(x, y, fromZ, z)) return true;
     Vector3 at;
     at.x = x, at.y = y, at.z = fromZ;
     alignas(16) float found[4] = {};
@@ -731,8 +738,9 @@ bool audioReady() {
     g_cone.OuterAngle = X3DAUDIO_2PI;
     g_cone.InnerVolume = 1.f;
     g_cone.OuterVolume = 0.7f;
-    g_cone.InnerLPF = 1.f;
-    g_cone.OuterLPF = 0.45f;
+    // X3DAudio retranche ces deux valeurs de la clarte du son (1 = muet) : rien devant, etouffe derriere.
+    g_cone.InnerLPF = 0.f;
+    g_cone.OuterLPF = 0.55f;
     g_cone.InnerReverb = g_cone.OuterReverb = 1.f;
     g_listener.pCone = &g_cone;
     g_listener.OrientFront = {0, 0, 1};
@@ -995,6 +1003,42 @@ bool object(uint64_t key, Vector3 pos, Object* out, std::string* why) {
     return false;
 }
 
+// Plusieurs copies du meme objet d'un coup (8 au plus) : attendues ensemble. Celles qui ratent restent invalides.
+void objects(uint64_t key, const Vector3* pos, size_t n, Object* out) {
+    std::string why;
+    if (n > 8 || !ready(&why)) return;
+    const uint64_t prog = currentProgram();
+    const uint32_t token = prog ? tokenFor(prog, 0x5A67CA801EB43EC7ull) : 0;
+    if (!token) return;
+    uint64_t holder[8][4] = {};
+    size_t left = 0;
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = Object{};
+        uint64_t cells[11] = {key, 0, 0, 0, 1, 0, 0, 0, 0, 0, token};
+        memcpy(&cells[1], &pos[i], 16);
+        nativeInit(id::CREATE_OBJECT_ASYNC);
+        for (uint64_t c : cells) nativePush64(c);
+        const uint64_t task = nativeCall()[0];
+        if (!readable(task, 0x40)) continue;
+        reinterpret_cast<PinFn>(g_imgLo + kPinRva)(holder[i], reinterpret_cast<void*>(task));
+        left += uint32_t(holder[i][0]) != 0;
+    }
+    for (int frame = 0; left && frame < kMaxFrames; ++frame) {
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t h = uint32_t(holder[i][0]);
+            const uint64_t at = h ? resolveStrong(h) : 0;
+            if (!at || !readable(at, 0x40)) continue;
+            const uint64_t* q = reinterpret_cast<const uint64_t*>(at);
+            if (((q[2] >> 16) & 0xFF) != 5) continue;
+            const uint64_t err = q[4], a = q[5], b = q[6];
+            reinterpret_cast<PinFn>(g_imgLo + kUnpinRva)(holder[i], nullptr);
+            holder[i][0] = 0, --left;
+            if (!err) out[i].a = a, out[i].b = b;
+        }
+        if (left) WAIT(0);
+    }
+}
+
 // VI_GIVE_ITEM_TO_PED_ASYNC (ped, bloc de 48 octets {guid 16, objet, nombre, raison, arrivee}, annulation, type).
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why) {
     if (!ready(why)) return false;
@@ -1188,6 +1232,12 @@ struct Zombie {
     bool suspect = false;
     rules::Stall stall;  // animal qui n'avance pas vers sa proie : tache relancee, puis pousse par le mod
     Vector3 prey;        // position de sa proie
+    Vector3 way;         // carte construite par le mod (skymap.h) : point vise, pousse depuis, combien de fois
+    uint64_t pushAt = 0;
+    uint64_t liftedAt = 0;  // enfonce dans le sol, releve
+    float foot = 0.f;       // sol sous ses pieds, suivi d'une image a l'autre
+    bool grounded = false;
+    int pushes = 0;
     // Coop : numero commun a tous les joueurs. Chez l'hote, l'original (IA, PV) ; chez un invite, une copie qui suit
     // la position envoyee par l'hote et n'attaque que quand l'hote dit qu'elle vise ce joueur.
     uint16_t zid = 0;
@@ -1212,12 +1262,47 @@ void use();               // touche d'action
 void shift(uint64_t dt);  // pause du solo
 bool inWorld();
 bool rolling();
+bool loading();           // des modeles 3D arrivent encore
 std::string menuValue();
 bool onData(int from, const std::vector<uint8_t>& d);
 void playerLeft(int slot);
 void joined();
 }  // namespace boxw
 namespace box3d { std::string menuHelp(); bool isUseKey(DWORD k); }
+namespace punch {  // machine Pack a Punch : punch.h, memes moments que boxw
+void reset();
+void begin();
+void end();
+void release();
+void frame(uint64_t t);
+bool use();       // vrai : le joueur est a la machine
+void shift(uint64_t dt);
+bool inWorld();
+float damage();   // multiplicateur de l'arme en main
+std::string menuValue();
+std::string menuHelp();
+}  // namespace punch
+namespace perks {  // machines a atouts : perks.h, memes moments
+constexpr uint8_t kMsgRaise = 21;  // coop : un equipier est releve
+void reset();
+void begin();
+void end();
+void release();
+void frame(uint64_t t);
+bool use();
+void shift(uint64_t dt);
+bool inWorld();
+float damage();
+bool secondLife(uint64_t t);
+bool loading();
+bool waiting();   // vrai : deuxieme vie en cours, le joueur va revenir
+void holdHealth(const Ped& p, bool fill);
+void drawHud(uint64_t t);
+bool onData(int from, const std::vector<uint8_t>& d);
+std::string menuValue();
+std::string menuHelp();
+}  // namespace perks
+std::atomic<bool> g_useHeld{false};  // touche d'action enfoncee
 constexpr int kBuf = 1000;
 
 // Resistance par manche. Corps : 4-5 balles en manche 1, puis de plus en plus. Tete : 1 balle jusqu'a la manche 4,
@@ -1311,6 +1396,7 @@ struct Zone {
     Vector3 pos;
     float heading = 0.f, radius = 150.f;
     int diff = 0;  // 0 facile, 1 moyen : les zombies apparaissent plus pres (rules::spawnRange)
+    uint32_t map = 0;  // carte perso (dossier « custom map », theatre.h) : empreinte de son .dat ; 0 = zone normale
 };
 std::vector<Zone> g_zones;
 constexpr const char* kZonesHelp = "# Zombie mode zones, one per line:   Name | x, y, z, heading | radius in metres | difficulty (easy or medium)\n";
@@ -1324,9 +1410,38 @@ std::string zoneName(const std::string& n) {
 const char* diffName(int d) { return d > 0 ? T("MOYEN", "MEDIUM") : T("FACILE", "EASY"); }
 uint32_t diffColor(int d) { return d > 0 ? 0xE8A03CFFu : 0x8FD18FFFu; }
 int g_zone = -1;  // zone de la partie en cours
+namespace sky {  // carte construite par le mod, dans le ciel : skymap.h
+bool is(const Zone& z);
+bool on();
+bool level();
+bool holds(Vector3 v);
+void addZone();
+void reset(const Zone& z);
+void teleport(Vector3 v, float heading);
+void end();
+void recover();
+bool spawn(Vector3 player, Vector3* out);
+void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t);
+void walkTo(const Ped& p, Vector3 from, Vector3 to, float pace);
+void frame(uint64_t t);
+std::string lightValue();
+void nextLight();
+std::vector<Vector3> views();  // places d'ou regarder la carte pendant le chargement
+}
+namespace theatre {  // portes a acheter, armes murales : theatre_shop.h
+void shopReset();
+void scan();
+int find(uint32_t map);
+bool prepare(const Zone& z);
+std::vector<std::string> broken();
+bool use();
+bool shopData(int from, const std::vector<uint8_t>& d);
+}  // namespace sky
+void stopMode(const char* why);
 Vector3 g_returnPos;
 float g_returnHeading = 0.f;
 bool g_haveReturn = false, g_loading = false;
+bool g_cover = false;  // lancement sans camera d'intro : l'ecran de chargement reste d'un bout a l'autre, une seule fois
 uint64_t g_outSince = 0;
 std::string g_overWhy;
 int g_edit = -1;              // zone ouverte dans l'editeur du menu
@@ -1399,6 +1514,7 @@ bool isPuppet(const Entity& e) {
 }
 int g_map = 0;               // zone choisie dans le lobby (hote ou solo)
 std::string g_mapName;       // invite : la zone choisie par l'hote
+uint32_t g_mapHash = 0;      // idem, si c'est une carte perso
 float g_mapRadius = 0.f;
 int g_mapDiff = -1;          // -1 : hote d'une version sans difficulte
 bool g_mapDark = false;      // invite : l'hote a choisi le Blackout
@@ -1419,7 +1535,7 @@ void drawTeam();
 void saveZones() {
     std::string out = kZonesHelp;
     for (const Zone& z : g_zones)
-        out += fmt("%s | %.2f, %.2f, %.2f, %.1f | %.0f | %s\n", z.name.c_str(), z.pos.x, z.pos.y, z.pos.z, z.heading, z.radius, z.diff > 0 ? "medium" : "easy");
+        if (!sky::is(z)) out += fmt("%s | %.2f, %.2f, %.2f, %.1f | %.0f | %s\n", z.name.c_str(), z.pos.x, z.pos.y, z.pos.z, z.heading, z.radius, z.diff > 0 ? "medium" : "easy");
     FILE* f = nullptr;
     if (_wfopen_s(&f, (g_dir + L"\\ZombieMode\\zones.txt").c_str(), L"wb") == 0 && f) {
         fwrite(out.data(), 1, out.size(), f);
@@ -1527,6 +1643,7 @@ void copyPosition() {
 
 // Teleportation avec chargement du decor (fibre de travail : elle attend le jeu).
 void teleportTo(Vector3 v, float heading) {
+    if (sky::holds(v)) return sky::teleport(v, heading);
     const Ped p = me();
     if (!exists(p)) return;
     g_loading = true;
@@ -1546,7 +1663,8 @@ void teleportTo(Vector3 v, float heading) {
     vh::invoke<void>(id::SET_ENTITY_HEADING, p, heading);
     vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, FALSE);
     logf("teleporte a %.1f, %.1f, %.1f (decor %s)", v.x, v.y, v.z, steady >= 8 ? "charge" : "pas confirme apres 8 s");
-    g_loading = false;
+    if (g_cover) vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, TRUE);
+    g_loading = g_cover;
 }
 
 float zoneGap(Vector3 c) {  // distance horizontale au centre de la zone
@@ -1785,10 +1903,10 @@ void pushToPrey(const Zombie& z) {
     const Vector3 c = coords(z.ped);
     const float dx = z.prey.x - c.x, dy = z.prey.y - c.y, d = std::sqrt(dx * dx + dy * dy);
     if (d < 1.6f) return;
-    const float ux = dx / d, uy = dy / d, speed = 5.f * g_species[z.species].speed;
+    const float ux = dx / d, uy = dy / d, speed = z.species >= 0 ? 5.f * g_species[z.species].speed : z.runner ? 3.2f : 1.4f;
     float here = 0.f, ahead = 0.f;
     const bool ok = groundZ(c.x, c.y, c.z + 1.f, &here) && groundZ(c.x + ux, c.y + uy, c.z + 1.5f, &ahead);
-    Vector3 v{ux * speed, uy * speed, rules::climb(ok, here, ahead, speed)};
+    Vector3 v{ux * speed, uy * speed, sky::level() ? 0.f : rules::climb(ok, here, ahead, speed)};  // sol plat : ne pas l'y enfoncer
     vh::invoke<void>(id::SET_ENTITY_VELOCITY, z.ped, v);
     vh::invoke<void>(id::SET_ENTITY_HEADING, z.ped, std::atan2(-dx, dy));
 }
@@ -1838,6 +1956,10 @@ void setupZombie(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 8, FALSE);  // AlwaysFlee
     vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
     if (z.species >= 0) vh::invoke<void>(id::SET_PED_COMBAT_MOVEMENT, p, 2);  // avance vers la cible
+    if (sky::on()) {
+        z.nextTask = 0;  // skymap.h le conduit des le prochain tour
+        return;
+    }
     if (z.runner && z.species < 0) {
         vh::invoke<void>(id::TASK_COMBAT_PED, p, target, 0u, 0, 0, 0);
         z.engaged = true;
@@ -2032,7 +2154,10 @@ void spawnZombie() {
     float spareD = 0.f;
     const int diff = zoneDiff();
     const uint64_t at = now();
-    {  // d'abord un point dont on sait qu'un chemin mene au joueur
+    if (sky::on()) {  // points fixes du plan
+        if (!sky::spawn(c, &pos)) return;
+        placed = true;
+    } else {  // d'abord un point dont on sait qu'un chemin mene au joueur
         const rules::Range range = rules::spawnRange(diff, sp >= 0);
         rules::Spot* s = paths::g_spots.pick(c.x, c.y, at, range.lo, range.hi + 4.f, unsigned(g_rng()), [&](const rules::Spot& s) {
             Vector3 v = c;
@@ -2098,6 +2223,7 @@ void spawnZombie() {
     }
     z.runner = sp >= 0 || frand(0.f, 1.f) < g_runnerChance;
     z.born = z.lastNear = z.lastMove = now();
+    if (sky::on()) vh::invoke<void>(0x12B7F8D164611CE5ull, z.ped, TRUE);  // SET_ENTITY_LOAD_COLLISION_FLAG : des collisions completes, meme loin du joueur
     z.anchor = pos;
     z.prey = c;
     z.nextVoice = z.born + uint64_t(frand(300.f, 2500.f));
@@ -2391,6 +2517,7 @@ void trackHits() {
             units = head ? headUnits(z) : (drop >= 150 ? 2.f : 1.f);
             part = head ? "tete" : "corps";
         }
+        if (drop >= 6 && units < 1e5f) units *= punch::damage() * perks::damage();  // Pack a Punch, Double Tap
         if (bonusOn(B_INSTA) && units > 0.f) units = 1e6f;  // mort instantanee
         if (drop >= 6 || now() >= g_nukeUntil) dmg::add(z, units, strcmp(part, "tete") == 0);  // pas les flammes de la nuke
         if (z.copy) {  // invite : le coup part chez l'hote, qui tient les PV ; la copie reste debout en attendant
@@ -2569,6 +2696,10 @@ void updateZombies() {
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }
+        if (sky::on()) {  // le jeu ne connait pas ces murs
+            sky::drive(z, p, zp, c, t);
+            continue;
+        }
         // Zombie plante loin du joueur : en combat sans pouvoir l'atteindre, le jeu lui fait jouer des cris de victoire.
         if (z.species < 0 && d > 8.f && t - z.lastMove > 4000 && t - z.nudgedAt > 4000) {
             vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
@@ -2622,7 +2753,6 @@ void updateZombies() {
 // ---------------------------------------------------------------------------------------------------------------
 // Lancer / arreter
 // ---------------------------------------------------------------------------------------------------------------
-uint32_t g_batHash = 0;
 int g_savedHour = -1, g_savedMinute = 0;
 bool g_blackout = false;  // la partie en cours (ou qui se lance) est en Blackout
 
@@ -2976,13 +3106,141 @@ void recover() {
 }
 }  // namespace cine
 
+// Arme de depart, sur toutes les cartes : Klose K17, sinon Girardi ES9.
+bool giveStartGun(const Ped& p) {
+    for (const uint32_t gun : {0x5875B5DCu, 0x362C337Eu}) {
+        const bool ok = weaponValid(gun) && giveWeapon(p, gun, true);
+        logf("pistolet de depart (%08X) : %s", gun, ok ? "donne" : "echec");
+        if (ok) return g_owned.push_back(gun), true;
+    }
+    return false;
+}
+
+// ---- a-coups ----
+// Les 20 premieres secondes de jeu : combien d'images de plus de 60 ms, et quand. Ecrit une fois dans le journal.
+namespace hitch {
+uint64_t g_from = 0;
+LONGLONG g_last = 0;
+int g_n = 0;
+double g_worst = 0;
+std::string g_when;
+void start() { g_from = now(), g_last = 0, g_n = 0, g_worst = 0, g_when.clear(); }
+void frame(uint64_t t) {  // fibre principale
+    if (!g_from) return;
+    LARGE_INTEGER f, q;
+    QueryPerformanceFrequency(&f), QueryPerformanceCounter(&q);
+    const double ms = g_last ? double(q.QuadPart - g_last) * 1000.0 / double(f.QuadPart) : 0.0;
+    g_last = q.QuadPart;
+    if (ms > 60.0) {
+        if (++g_n <= 12) g_when += fmt(" %.1fs:%.0fms", double(t - g_from) / 1000.0, ms);
+        g_worst = std::max(g_worst, ms);
+    }
+    if (t - g_from < 20000 && playing()) return;
+    logf("a-coups des 20 premieres secondes : %d, le pire %.0f ms%s", g_n, g_worst, g_when.c_str());
+    g_from = 0;
+}
+}  // namespace hitch
+
+// ---- fin du chargement ----
+// Les machines et les armes 3D arrivent une par une, chacune avec un a-coup. Tout cela finit derriere l'ecran de chargement,
+// puis on attend que les images redeviennent regulieres. Le menu et l'arret restent possibles : ce travail se remet dans la file.
+struct Prep { uint64_t startedAt = 0, loadedAt = 0, calmAt = 0; LONGLONG last = 0; double mean = 0; bool toured = false; };
+Prep g_prep;
+double frameMs() {  // duree de l'image precedente
+    LARGE_INTEGER f, q;
+    QueryPerformanceFrequency(&f), QueryPerformanceCounter(&q);
+    const double ms = g_prep.last ? double(q.QuadPart - g_prep.last) * 1000.0 / double(f.QuadPart) : 0.0;
+    g_prep.last = q.QuadPart;
+    return ms;
+}
+bool settled(double ms, uint64_t t) {  // vrai : plus d'a-coups depuis 2 s, ou 12 s passees
+    Prep& s = g_prep;
+    if (!s.loadedAt) s.loadedAt = s.calmAt = t, s.mean = 0;
+    if (ms > 0 && s.mean > 0 && ms > 45.0 && ms > s.mean * 2.2) s.calmAt = t;
+    if (ms > 0) s.mean = s.mean > 0 ? s.mean * 0.95 + std::min(ms, s.mean * 2.0) * 0.05 : ms;
+    return t - s.calmAt >= 2000 || t - s.loadedAt >= 12000;
+}
+void finishStart(uint64_t startedAt);
+// Derriere l'ecran de chargement, une camera regarde chaque salle dans les quatre directions : textures et materiaux se chargent
+// maintenant, pas la premiere fois qu'on y entre.
+void tour(uint64_t startedAt) {
+    const std::vector<Vector3> at = sky::views();
+    const int cam = at.empty() ? 0 : vh::invoke<int>(id::CREATE_CAMERA, 0x19286A9u, FALSE);  // DEFAULT_SCRIPTED_CAMERA
+    if (!cam) return;
+    const uint64_t from = now();
+    int seen_ = 0;
+    vh::invoke<void>(id::SET_CAM_FOV, cam, 90.f);
+    for (const Vector3& v : at)
+        for (int w = 0; w < 4 && g_phase == Phase::Preparing && g_prep.startedAt == startedAt && now() - from < 15000; ++w) {
+            vh::invoke<void>(id::SET_CAM_COORD, cam, v, FALSE);
+            vh::invoke<void>(id::SET_CAM_ROT, cam, Vector3{0, 0, float(w) * 1.5707963f}, 2, FALSE);
+            if (!seen_++) {
+                vh::invoke<void>(id::SET_CAM_ACTIVE, cam, TRUE);
+                vh::invoke<void>(id::RENDER_SCRIPT_CAMS, TRUE, FALSE, 0, TRUE, FALSE, 0);
+            }
+            const uint64_t t = now();
+            for (int f = 0; f < 3 || now() - t < 90; ++f) WAIT(0);
+        }
+    vh::invoke<void>(id::RENDER_SCRIPT_CAMS, FALSE, FALSE, 0, TRUE, FALSE, 0);
+    vh::invoke<void>(id::DESTROY_CAM, cam, FALSE);
+    logf("chargement : %d vues de la carte en %.1f s", seen_, double(now() - from) / 1000.0);
+}
+void noMap() {
+    notify(T("Cette carte perso ne peut pas \xC3\xAAtre lue. V\xC3\xA9rifie ses fichiers dans ZombieMode\\custom map.", "This custom map can't be read. Check its files in ZombieMode\\custom map."));
+}
+void loadRest(uint64_t startedAt) {
+    if (g_prep.startedAt != startedAt) return;  // une autre partie a ete lancee depuis
+    const Ped p = me();
+    if (g_phase != Phase::Preparing) {  // arrete : stopMode remet tout en place
+        if (g_phase != Phase::Stopping) g_loading = false;
+        if (cine::on()) {
+            cine::stop("arretee");
+            if (exists(p)) vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, FALSE);
+        }
+        return;
+    }
+    const uint64_t t = now();
+    const double ms = frameMs();
+    const bool busy = (boxw::loading() || perks::loading()) && t - startedAt < 90000;
+    if (!cine::on() && !g_loading) {
+        g_loading = true;
+        if (exists(p)) vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, TRUE);
+    }
+    if (busy) {
+        post([startedAt] { loadRest(startedAt); });
+        return;
+    }
+    if (cine::on()) {  // tout est la : la camera peut plonger, puis on joue, sans second chargement
+        cine::g_ready = true;
+        logf("chargement : tout est en place, la camera plonge");
+        return finishStart(startedAt);
+    }
+    if (sky::on() && !g_prep.toured) {
+        g_prep.toured = true;
+        tour(startedAt);
+        g_prep.last = 0;
+    }
+    if (g_phase != Phase::Preparing || !settled(ms, t)) {
+        post([startedAt] { loadRest(startedAt); });
+        return;
+    }
+    logf("chargement : tout est en place, images regulieres apres %.1f s (%.0f ms en moyenne)", double(t - g_prep.loadedAt) / 1000.0, g_prep.mean);
+    finishStart(startedAt);
+}
+
 void startMode(int zone) {
     if (g_phase != Phase::Off || zone < 0 || zone >= int(g_zones.size())) return;
+    if (!theatre::prepare(g_zones[size_t(zone)])) return noMap();
     g_phase = Phase::Preparing;
     g_zone = zone;
     g_outSince = 0;
     g_overWhy.clear();
     boxw::reset();
+    punch::reset();
+    perks::reset();
+    sky::reset(g_zones[size_t(zone)]);
+    theatre::shopReset();
+    g_cover = g_loading = sky::is(g_zones[size_t(zone)]);
     logf("=== lancement du mode zombie : zone %s ===", g_zones[size_t(zone)].name.c_str());
     post([] {
         temper::lock();
@@ -2995,7 +3253,8 @@ void startMode(int zone) {
         const Zone& z = g_zones[size_t(g_zone)];
         const Vector3 off = coop::startOffset();
         const uint64_t startedAt = now();
-        cine::begin(z);
+        if (!sky::is(z)) cine::begin(z);  // rien a survoler autour de la carte du ciel
+        g_cover = !cine::on();
         setNight(true);  // pendant le noir du debut : l'heure ne change pas a l'ecran
         logf("blackout : %s", g_blackout ? "demande" : "non demande (option BLACKOUT du menu sur Non)");
         blackout::set(g_blackout);
@@ -3005,9 +3264,9 @@ void startMode(int zone) {
         teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
         p = me();
         coop::g_down = false;
-        if (cine::on()) {  // la zone est la : la camera plonge, le reste se prepare pendant son trajet (6 s pour les armes)
+        if (cine::on()) {  // la camera reste dans le ciel : elle plonge quand tout est charge (loadRest)
             cine::survey(p, z);
-            cine::g_ready = true;
+            vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, TRUE);  // rendu par finishStart
         }
         g_money = C.startMoney;
         g_round = 0;
@@ -3042,19 +3301,30 @@ void startMode(int zone) {
             WAIT(150);
         }
         boxw::begin();
+        punch::begin();
+        perks::begin();
         p = me();
         saveWeapons(p);
         stripAll(p);
-        g_batHash = firstValid({0x29E48687u, 0x185AE7B8u, 0xA856495Au});
-        if (g_batHash && giveWeapon(p, g_batHash, true)) {
-            g_owned.push_back(g_batHash);
-            logf("batte donnee (%08X)", g_batHash);
-        } else {
-            notify(T("Mode zombie : la batte n'a pas pu \xC3\xAAtre donn\xC3\xA9" "e (voir ZombieMode.log)", "Zombie mode: the bat could not be given (see ZombieMode.log)"));
-        }
+        if (!giveStartGun(p)) notify(T("Mode zombie : le pistolet n'a pas pu \xC3\xAAtre donn\xC3\xA9 (voir ZombieMode.log)", "Zombie mode: the pistol could not be given (see ZombieMode.log)"));
         setHealth(p, maxHealth(p));
         logf("preparation finie en %.1f s", cine::secs(startedAt, now()));
+        g_prep = Prep{startedAt};
+        if (!cine::on()) {
+            g_loading = true;  // l'ecran de chargement reste jusqu'au bout
+            vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, TRUE);
+        }
+        loadRest(startedAt);
+    });
+}
+void finishStart(uint64_t startedAt) {  // worker
+        const Ped p = me();
         const bool shown = cine::g_began >= startedAt;
+        g_cover = false;
+        if (g_loading) {
+            vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, FALSE);
+            g_loading = false;
+        }
         if (cine::on()) {
             vh::invoke<void>(id::FREEZE_ENTITY_POSITION, p, TRUE);
             while (cine::on() && g_phase == Phase::Preparing) {
@@ -3079,7 +3349,8 @@ void startMode(int zone) {
         notify(T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
         if (coop::hostGame()) coop::phaseChanged();
         if (coop::guestGame()) coop::prepared();
-    });
+        logf("debut de la partie, %.1f s apres le lancement", double(now() - startedAt) / 1000.0);
+        hitch::start();
 }
 
 void stopMode(const char* why) {
@@ -3087,6 +3358,7 @@ void stopMode(const char* why) {
     logf("=== arret du mode zombie (%s) : manche %d, %d tues ===", why, g_round, g_kills);
     if (coop::hostGame() && g_phase != Phase::GameOver) coop::sendStop(false);
     coop::endGame();
+    g_cover = false;
     g_phase = Phase::Stopping;
     releaseBoxTextures();
     for (Zombie& z : g_z)
@@ -3094,6 +3366,8 @@ void stopMode(const char* why) {
     g_paused = false;
     post([] {
         boxw::end();
+        punch::end();
+        perks::end();
         deleteAllZombies();
         for (const ZModel& m : g_models) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m.key);
         Ped p = me();
@@ -3105,7 +3379,7 @@ void stopMode(const char* why) {
         p = me();
         releaseWorld(p);
         if (g_fast) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, p, 1.0f);
-        if (g_origMaxHp > 0 && g_hpUpgrades) {
+        if (g_origMaxHp > 0 && maxHealth(p) > g_origMaxHp) {
             vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, g_origMaxHp);
             if (health(p) > g_origMaxHp) setHealth(p, g_origMaxHp);
         }
@@ -3118,9 +3392,13 @@ void stopMode(const char* why) {
             g_haveReturn = false;
             p = me();
         }
+        sky::end();
         restoreWeapons(p);
         temper::unlock();
         boxw::release();
+        punch::release();
+        perks::release();
+        g_loading = false;
         g_zone = -1;
         g_outSince = 0;
         g_phase = Phase::Off;
@@ -3218,10 +3496,9 @@ void buy(ShopItem& it) {
             done = T("Soign\xC3\xA9", "Healed");
             break;
         case Kind::MaxHp: {
-            const int mx = maxHealth(p) + 50;
-            vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, mx);
-            setHealth(p, mx);
             ++g_hpUpgrades;
+            perks::holdHealth(p, true);
+            const int mx = maxHealth(p);
             done = fmt(T("Sant\xC3\xA9 max : %d", "Max health: %d"), mx);
             break;
         }
@@ -3249,7 +3526,7 @@ bool g_menuOpen = false;
 int g_page = 0;  // voir enum Page
 bool g_typing = false;  // saisie au clavier (code, pseudo)
 std::string g_typed;
-enum Page { P_MAIN = 0, P_SHOP = 1, P_MAP = 2, P_BONUS = 5, P_LOBBY = 6, P_JOIN = 7, P_SETTINGS = 8, P_NICK = 9 };
+enum Page { P_MAIN = 0, P_SHOP = 1, P_MAP = 2, P_BONUS = 5, P_LOBBY = 6, P_JOIN = 7, P_SETTINGS = 8, P_NICK = 9, P_CUSTOM = 10 };
 enum TypeFor { TY_NONE, TY_CODE, TY_NICK };
 int g_typeFor = TY_NONE;
 int g_scroll = 0;
@@ -3480,6 +3757,13 @@ void go(int page) {
     g_scroll = 0;
 }
 
+// Zones de cette page, par numero : les cartes du mod, ou celles du dossier « custom map ».
+std::vector<int> mapsOn(int page) {
+    std::vector<int> r;
+    for (size_t i = 0; i < g_zones.size(); ++i) if ((g_zones[i].map != 0) == (page == P_CUSTOM)) r.push_back(int(i));
+    return r;
+}
+
 std::vector<Row> rows() {
     std::vector<Row> r;
     const bool guest = coop::isGuest(), host = coop::isHost();
@@ -3492,9 +3776,14 @@ std::vector<Row> rows() {
                                   : T("En solo sur la carte choisie. Charge et tire, c'est parti.", "Solo on the chosen map. Lock & load, it's time to play.")});
             std::string map = guest ? (coop::g_mapName.empty() ? std::string("\xE2\x80\x94") : zoneName(coop::g_mapName))
                                     : (zones ? zoneName(g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))].name) : std::string(T("aucune", "none")));
-            r.push_back({T("CARTE", "MAP"), map, !guest && zones, [] { go(P_MAP); }, nullptr,
+            const bool custom = guest ? coop::g_mapHash != 0 : zones && g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))].map != 0;
+            r.push_back({T("CARTE", "MAP"), custom ? std::string("\xE2\x80\x94") : map, !guest && zones, [] { go(P_MAP); }, nullptr,
                          guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
                                : T("Choisis o\xC3\xB9 vous allez survivre (zones.txt).", "Choose where you will survive (zones.txt).")});
+            if (custom || !mapsOn(P_CUSTOM).empty() || !theatre::broken().empty())  // rien dans le dossier : pas de ligne
+                r.push_back({T("CARTE PERSO", "CUSTOM MAP"), custom ? map : std::string("\xE2\x80\x94"), !guest, [] { go(P_CUSTOM); }, nullptr,
+                             guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
+                                   : T("Les cartes que tu as mises dans ZombieMode\\custom map.", "The maps you put in ZombieMode\\custom map.")});
             const bool dark = guest ? coop::g_mapDark : C.blackout;
             r.push_back({"BLACKOUT", dark ? T("Oui", "On") : T("Non", "Off"), !guest, [] { coop::toggleBlackout(); },
                          guest ? std::function<void(int)>() : [](int) { coop::toggleBlackout(); },
@@ -3513,6 +3802,13 @@ std::vector<Row> rows() {
                                  boxw::menuValue(), false, nullptr, nullptr, box3d::menuHelp()});
                 else r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"), "\xE2\x80\x94", false, nullptr, nullptr,
                              T("Pas de bo\xC3\xAEte sur cette carte.", "No box on this map.")});
+                if (punch::inWorld())
+                    r.push_back({"PACK A PUNCH", punch::menuValue(), false, nullptr, nullptr, punch::menuHelp()});
+                if (perks::inWorld())
+                    r.push_back({T("ATOUTS", "PERKS"), perks::menuValue(), false, nullptr, nullptr, perks::menuHelp()});
+                if (sky::on())
+                    r.push_back({T("LUMI\xC3\x88RE DE LA SALLE", "ROOM LIGHT"), sky::lightValue(), true, [] { sky::nextLight(); }, nullptr,
+                                 T("Choisis la luminosit\xC3\xA9 qui te va.", "Pick the brightness you like.")});
                 r.push_back({T("MES BONUS", "POWER-UPS"), bonusCount() ? std::to_string(bonusCount()) : "", true, [] { go(P_BONUS); }, nullptr,
                              T("Les bonus laiss\xC3\xA9s par les zombies.", "Power-ups dropped by zombies.")});
             }
@@ -3586,8 +3882,18 @@ std::vector<Row> rows() {
         }
         if (r.empty()) r.push_back({T("Aucun bonus pour l'instant", "No power-ups yet"), "", false, nullptr});
         r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
+    } else if (g_page == P_CUSTOM) {
+        for (const int i : mapsOn(P_CUSTOM))
+            r.push_back({g_zones[size_t(i)].name, "", !running() && !guest, [i] {
+                             coop::setMap(i);
+                             go(P_MAIN);
+                         }, nullptr, T("\xC3\x80 plusieurs, chaque joueur doit avoir la m\xC3\xAAme carte.", "In co-op, every player needs the same map.")});
+        for (const std::string& n : theatre::broken())
+            r.push_back({n, T("incompl\xC3\xA8te", "incomplete"), false, nullptr, nullptr, T("Il manque des fichiers, ou le .dat est illisible.", "Some files are missing, or the .dat can't be read.")});
+        if (r.empty()) r.push_back({T("Aucune carte perso", "No custom maps"), "", false, nullptr});
+        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
     } else if (g_page == P_MAP) {
-        for (size_t i = 0; i < g_zones.size(); ++i)
+        for (const int i : mapsOn(P_MAP))
             r.push_back({zoneName(g_zones[i].name), fmt("%s  \xC2\xB7  %.0f m", diffName(g_zones[i].diff), g_zones[i].radius), !running() && !guest, [i] {
                              coop::setMap(int(i));
                              go(P_MAIN);
@@ -3673,7 +3979,7 @@ void bracket(float x, float y, float w, float h, uint32_t c) {
 // ---------------------------------------------------------------------------------------------------------------
 namespace ui {
 enum Tex { BG, LOGO, BRUSH, BRUSH_DARK, BAND, EMBER, GRAD_H, GRAD_V, GRAD_UP, VIGNETTE, BLOOD, MAP, PANEL, GO_EN, GO_FR,
-           ICON0, ICON1, ICON2, ICON3, DIGIT0, DIGIT_O0 = DIGIT0 + 10, DMG0 = DIGIT_O0 + 10, DMG_C0 = DMG0 + 10, TEX_COUNT = DMG_C0 + 10 };
+           ICON0, ICON1, ICON2, ICON3, PERK0, PERK3 = PERK0 + 3, DIGIT0, DIGIT_O0 = DIGIT0 + 10, DMG0 = DIGIT_O0 + 10, DMG_C0 = DMG0 + 10, TEX_COUNT = DMG_C0 + 10 };
 int g_tex[TEX_COUNT];
 bool g_loaded = false;
 // fonts : 6 Bahnschrift light condensed, 7 semi-bold condensed, 8 Segoe UI black, 9 Ink Free, 10 regular condensed
@@ -3721,8 +4027,8 @@ void load() {
     if (!g_textEx) makeFonts();
     const char* names[] = {"bg_lobby", "logo", "brush_sel", "brush_dark", "brush_band", "ember", "grad_h", "grad_v", "grad_up", "vignette",
                            "blood_edge", "map_card", "panel", "gameover_en", "gameover_fr", "icon_instakill", "icon_double",
-                           "icon_ammo", "icon_nuke"};
-    for (int i = 0; i < ICON3 + 1; ++i) g_tex[i] = createTexture(fmt("ZombieMode\\ui\\%s.png", names[i]).c_str());
+                           "icon_ammo", "icon_nuke", "perk_juggernog", "perk_speedcola", "perk_doubletap", "perk_quickrevive"};
+    for (int i = 0; i < PERK3 + 1; ++i) g_tex[i] = createTexture(fmt("ZombieMode\\ui\\%s.png", names[i]).c_str());
     for (int d = 0; d < 10; ++d) {
         g_tex[DIGIT0 + d] = createTexture(fmt("ZombieMode\\ui\\digit_%d.png", d).c_str());
         g_tex[DIGIT_O0 + d] = createTexture(fmt("ZombieMode\\ui\\digit_o_%d.png", d).c_str());
@@ -3980,6 +4286,7 @@ void drawMenu() {
     // ---- titre de la page ----
     const char* page = g_page == P_SHOP       ? T("BOUTIQUE", "SHOP")
                        : g_page == P_MAP      ? T("CARTE", "MAP SELECT")
+                       : g_page == P_CUSTOM   ? T("CARTE PERSO", "CUSTOM MAP")
                        : g_page == P_BONUS    ? T("MES BONUS", "POWER-UPS")
                        : g_page == P_LOBBY    ? T("PARAM\xC3\x88TRES DU LOBBY", "LOBBY SETTINGS")
                        : g_page == P_JOIN     ? T("REJOINDRE UNE PARTIE", "JOIN A LOBBY")
@@ -3996,8 +4303,9 @@ void drawMenu() {
 
     // ---- liste ----
     const bool typing = g_page == P_JOIN || g_page == P_NICK;
-    const bool dense = r.size() > 7, six = !dense && r.size() > 5;  // 6 ou 7 lignes : un peu plus serrees, la carte garde sa place
-    const float rowH = dense ? 0.041f : six ? 0.0455f : 0.056f, size = dense ? 0.026f : six ? 0.031f : 0.036f, top = 0.3f, maxH = 0.62f - top;
+    const bool eight = g_page == P_MAIN && r.size() == 8;  // avec CARTE PERSO : assez serrees pour que la carte garde sa place
+    const bool dense = r.size() > 7 && !eight, six = !dense && !eight && r.size() > 5;  // 6 ou 7 lignes : un peu plus serrees
+    const float rowH = dense ? 0.041f : eight ? 0.035f : six ? 0.0455f : 0.056f, size = dense ? 0.026f : eight ? 0.026f : six ? 0.031f : 0.036f, top = 0.3f, maxH = 0.62f - top;
     const int vis = std::max(1, int(maxH / rowH));
     if (g_sel < g_scroll) g_scroll = g_sel;
     if (g_sel >= g_scroll + vis) g_scroll = g_sel - vis + 1;
@@ -4054,8 +4362,9 @@ void drawMenu() {
     // ---- carte de la zone (hors partie, pas pendant les longues listes) ----
     if (!live && !dense) {
         const float cx = L, cw = 0.235f, ch = cw * (520.f / 900.f) / kAsp, cy = std::max(0.648f, y + 0.03f);
-        const bool browsing = g_page == P_MAP && g_sel >= 0 && g_sel < int(g_zones.size());  // liste des cartes : celle qu'on survole
-        const int zi = std::clamp(browsing ? g_sel : coop::g_map, 0, std::max(0, int(g_zones.size()) - 1));
+        const std::vector<int> listed = g_page == P_MAP || g_page == P_CUSTOM ? mapsOn(g_page) : std::vector<int>();
+        const bool browsing = g_sel >= 0 && g_sel < int(listed.size());  // liste des cartes : celle qu'on survole
+        const int zi = std::clamp(browsing ? listed[size_t(g_sel)] : coop::g_map, 0, std::max(0, int(g_zones.size()) - 1));
         std::string mapName = zoneName(guest ? coop::g_mapName : (g_zones.empty() ? std::string() : g_zones[size_t(zi)].name));
         const float rad = guest ? coop::g_mapRadius : (g_zones.empty() ? 0.f : g_zones[size_t(zi)].radius);
         const int diff = guest ? coop::g_mapDiff : (g_zones.empty() ? -1 : g_zones[size_t(zi)].diff);
@@ -4278,6 +4587,8 @@ void drawHud() {
     }
     g_popups.erase(std::remove_if(g_popups.begin(), g_popups.end(), [&](const Popup& p) { return t - p.at >= 1400; }), g_popups.end());
 
+    if (playing()) perks::drawHud(t);
+
     // Bonus gagne : annonce au centre, avec son icone
     if (const float a = fade(g_bonusFxAt, 180, 2200, 700); a > 0.f) {
         const float pop = 1.f + 0.25f * std::max(0.f, 1.f - float(t - g_bonusFxAt) / 220.f);
@@ -4384,6 +4695,7 @@ void drawHud() {
 }
 
 void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDownBefore, BOOL isUpNow) {
+    if (box3d::isUseKey(key)) g_useHeld = !isUpNow;
     if (isUpNow || g_keys.size() >= 32) return;
     if (!wasDownBefore) g_keys.push_back(key);
     else if (key == VK_LEFT || key == VK_RIGHT || key == VK_NUMPAD4 || key == VK_NUMPAD6) g_keys.push_back(key | 0x10000);  // maintenue
@@ -4456,6 +4768,7 @@ void handleKeys() {
         }
         if (int(k) == C.openKey) {
             g_menuOpen = !g_menuOpen;
+            if (g_menuOpen) theatre::scan();  // une carte ajoutee pendant que le jeu tourne apparait tout de suite
             g_menuAt = now();
             play(S_MOVE);
             go(P_MAIN);
@@ -4468,7 +4781,7 @@ void handleKeys() {
             continue;
         }
         if (!g_menuOpen) {
-            if (!repeat && box3d::isUseKey(k)) boxw::use();
+            if (!repeat && box3d::isUseKey(k) && !perks::use() && !punch::use() && !theatre::use()) boxw::use();
             continue;
         }
         std::vector<Row> r = rows();
@@ -4583,6 +4896,8 @@ void updatePause(uint64_t t) {
         if (g_phase == Phase::Intermission) g_phaseUntil += dt;
         if (g_outSince) g_outSince += dt;
         g_nextSpawn += dt;
+        punch::shift(dt);
+        perks::shift(dt);
         boxw::shift(dt);  // le menu ouvert arrete aussi le tirage et le delai pour prendre l'arme
         for (Zombie& z : g_z)
             if (!z.dead && !z.frozen && exists(z.ped)) {
@@ -4712,12 +5027,19 @@ Vector3 g_myLast;
 double g_myLastAt = 0;
 Vector3 g_myVel;
 bool g_reviveDue = false, g_upnpSeen = false;
+bool g_reviveHere = false;  // releve par un equipier : retour la ou il est tombe, pas au depart
+Vector3 g_fell;             // ou je suis tombe
+float g_fellHeading = 0.f;
 int g_cash = 0;  // hote : prime de la manche finie, envoyee avec la phase suivante
 
 void status(const std::string& s) {
     g_status = s;
     g_statusAt = now();
     logf("coop : %s", s.c_str());
+}
+
+std::string needMap(const std::string& name) {
+    return fmt(T("Il te manque la carte perso \xC2\xAB %s \xC2\xBB (la m\xC3\xAAme que l'h\xC3\xB4te).", "You need the custom map \"%s\" (same as the host)."), name.c_str());
 }
 
 std::string nameOf(int slot) {
@@ -4741,6 +5063,7 @@ void sendLobby() {
     w.str(has ? g_zones[size_t(g_map)].name : std::string()).f32(has ? g_zones[size_t(g_map)].radius : 0.f).u8(g_game ? 1 : 0);
     w.u8(has ? uint8_t(g_zones[size_t(g_map)].diff) : 0);  // a la fin : un invite en 1.4 l'ignore
     w.u8(C.blackout ? 1 : 0);                              // idem pour la 1.5
+    w.u32(has ? g_zones[size_t(g_map)].map : 0);
     S.sendReliable(-1, w.b);
     g_lobbyAt = now();
 }
@@ -4875,10 +5198,11 @@ void startGame() {
     if (running() || g_zones.empty()) return;
     if (g_map < 0 || g_map >= int(g_zones.size())) g_map = 0;
     if (isGuest()) return;
+    if (!theatre::prepare(g_zones[size_t(g_map)])) return noMap();  // avant de prevenir les autres
     if (isHost()) {
         const Zone& z = g_zones[size_t(g_map)];
         net::Writer w;
-        w.u8(M_START).str(z.name).f32(z.pos.x).f32(z.pos.y).f32(z.pos.z).f32(z.heading).f32(z.radius).u8(uint8_t(z.diff)).u8(C.blackout ? 1 : 0);
+        w.u8(M_START).str(z.name).f32(z.pos.x).f32(z.pos.y).f32(z.pos.z).f32(z.heading).f32(z.radius).u8(uint8_t(z.diff)).u8(C.blackout ? 1 : 0).u32(z.map);
         S.sendReliable(-1, w.b);
         S.acceptJoins = false;
         S.refuseText = "game in progress";
@@ -4914,7 +5238,7 @@ void endGame() {
     const bool was = g_game;
     g_game = false;
     g_down = false;
-    g_reviveDue = false;
+    g_reviveDue = g_reviveHere = false;
     g_pending.clear();
     g_deadEarly.clear();
     freshStart();
@@ -5160,7 +5484,8 @@ void follow(const Ped& p, sync::Track& track, sync::Follow& f, uint32_t delay, f
     }
     if (o.slide) vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, p, gv(o.pos), TRUE, TRUE, FALSE, -1.f);
     if (o.push) vh::invoke<void>(id::SET_ENTITY_VELOCITY, p, gv(o.vel));
-    if (o.go) vh::invoke<void>(id::TASK_GO_TO_COORD_ANY_MEANS, p, gv(o.goal), o.pace, Entity{}, FALSE, 0u, 0.f);
+    if (o.go && sky::on()) sky::walkTo(p, cur, gv(o.goal), o.pace);
+    else if (o.go) vh::invoke<void>(id::TASK_GO_TO_COORD_ANY_MEANS, p, gv(o.goal), o.pace, Entity{}, FALSE, 0u, 0.f);
     if (o.stand) vh::invoke<void>(id::TASK_STAND_STILL, p, 500);
     vh::invoke<void>(id::SET_PED_DESIRED_MOVE_BLEND_RATIO, p, o.gait);
     vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, p, baseRate * o.rate);
@@ -5452,7 +5777,7 @@ void onState(int from, const std::vector<uint8_t>& d) {
 
 // ---- messages fiables ----
 void onData(int from, const std::vector<uint8_t>& d) {
-    if (boxw::onData(from, d)) return;
+    if (boxw::onData(from, d) || perks::onData(from, d) || theatre::shopData(from, d)) return;
     net::Reader r(d);
     const uint8_t type = r.u8();
     switch (type) {
@@ -5478,6 +5803,12 @@ void onData(int from, const std::vector<uint8_t>& d) {
         g_mapDiff = r.u8();
         if (r.bad) g_mapDiff = -1;  // hote en 1.4 : pas de difficulte
         g_mapDark = r.u8() == 1 && !r.bad;  // absent avec un hote en 1.5
+        const uint32_t map = r.u32(), had = g_mapHash;
+        g_mapHash = r.bad ? 0 : map;
+        if (g_mapHash && g_mapHash != had && !running()) {
+            theatre::scan();
+            if (theatre::find(g_mapHash) < 0) status(needMap(g_mapName));
+        }
         return;
     }
     case M_INFO: {
@@ -5502,9 +5833,18 @@ void onData(int from, const std::vector<uint8_t>& d) {
         if (r.bad) return;
         z.diff = r.u8();  // absent (0) avec un hote en 1.4
         g_blackout = r.u8() == 1 && !r.bad;  // absent avec un hote en 1.5
-        int idx = -1;  // la zone de l'hote, meme si elle n'est pas dans nos zones.txt (pas enregistree)
-        for (size_t i = 0; i < g_zones.size(); ++i)
-            if (g_zones[i].name == z.name && dist(g_zones[i].pos, z.pos) < 1.f) idx = int(i);
+        const uint32_t map = r.u32();
+        z.map = r.bad ? 0 : map;
+        if (z.map) theatre::scan();
+        if (z.map && theatre::find(z.map) < 0) {  // sans la carte on tomberait dans le vide : on quitte le lobby, l'hote joue sans nous
+            const std::string text = needMap(z.name);
+            notify(text);
+            post([text] { leaveLobby(); status(text); });
+            return;
+        }
+        int idx = theatre::find(z.map);  // la zone de l'hote, meme si elle n'est pas dans nos zones.txt (pas enregistree)
+        for (size_t i = 0; idx < 0 && i < g_zones.size(); ++i)
+            if (!g_zones[i].map && g_zones[i].name == z.name && dist(g_zones[i].pos, z.pos) < 1.f) idx = int(i);
         if (idx < 0) {
             g_zones.push_back(z);
             idx = int(g_zones.size()) - 1;
@@ -5670,15 +6010,17 @@ void update(uint64_t t) {
         // De retour a la manche suivante
         const Ped p = me();
         if (g_down && g_reviveDue && playing() && exists(p) && !isDead(p) && !g_loading) {
+            const bool here = g_reviveHere;
             g_down = false;
-            g_reviveDue = false;
-            post([] {
+            g_reviveDue = g_reviveHere = false;
+            post([here] {
                 if (g_zone < 0 || g_zone >= int(g_zones.size())) return;
                 const Zone& z = g_zones[size_t(g_zone)];
                 const Vector3 off = startOffset();
-                teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
+                if (here) teleportTo(g_fell, g_fellHeading);
+                else teleportTo(Vector3{z.pos.x + off.x, z.pos.y + off.y, z.pos.z}, z.heading);
                 const Ped q = me();
-                setHealth(q, maxHealth(q));
+                perks::holdHealth(q, true);
             });
             notify(T("De retour dans la partie !", "Back in the fight!"));
         }
@@ -5687,6 +6029,7 @@ void update(uint64_t t) {
             bool allDown = g_down || !exists(p) || isDead(p);
             for (int i = 1; i < net::kMaxPlayers && allDown; ++i)
                 if (g_mates[i].used && !(g_mates[i].fresh && g_mates[i].dead)) allDown = false;
+            if (perks::waiting()) allDown = false;
             if (!allDown) g_allDownSince = 0;
             else if (!g_allDownSince) g_allDownSince = t;
             else if (t - g_allDownSince > 2000) {
@@ -5738,6 +6081,10 @@ void drawTeam() {
 #include "box3d_weapon.h"
 #include "box3d_fx.h"
 #include "box3d_game.h"
+#include "punch.h"
+#include "perks.h"
+#include "skymap.h"
+#include "theatre_shop.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
@@ -5776,8 +6123,8 @@ void start() {
         const auto base = box + L"arme_" + std::wstring(n, n + strlen(n));
         real += hasModelTag(base + L".png") && hasModelTag(base + L"_lum.png");
     }
-    const int real3d = box3d::armFiles(g_dir + L"\\ZombieMode\\boite3d");
-    if (real == kBoxModels && real3d == kBoxModels) {
+    const int real3d = box3d::armFiles(g_dir + L"\\ZombieMode\\boite3d"), skins = punch::skinFiles(g_dir + L"\\ZombieMode\\boite3d");
+    if (real == kBoxModels && real3d == kBoxModels && skins == kBoxModels) {
         logf("vrais modeles : les %d armes de la boite sont deja les vraies, en image et en 3D", real);
         return;
     }
@@ -5807,8 +6154,8 @@ void start() {
     }
     CloseHandle(pi.hThread);
     g_renderProcess.store(pi.hProcess);
-    logf("vrais modeles : %d/%d images, %d/%d armes 3D ; le reste se fait en arriere-plan ("
-         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels, real3d, kBoxModels);
+    logf("vrais modeles : %d/%d images, %d/%d armes 3D, %d/%d armes ameliorees ; le reste se fait en arriere-plan ("
+         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels, real3d, kBoxModels, skins, kBoxModels);
 }
 
 }  // namespace realmodels
@@ -5817,6 +6164,9 @@ void mainFiber() {
     logf("fibre principale demarree (ViceHook %06X, jeu %u)", getHookVersion(), getGameVersion());
     cine::recover();
     blackout::recover();
+    punch::recover();
+    perks::recover();
+    sky::recover();
     boxw::recover();  // rechargement en pleine partie : retire la boite restee, rend les modeles
     realmodels::start();  // deja fait par ViceHookOnLoad, sauf avec un ViceHook.dll sans cet appel
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
@@ -5849,13 +6199,16 @@ void mainFiber() {
                 sweep(C.clearRadius, C.vehicleRadius, 16);
             }
             if (playing() && exists(p) && isDead(p)) {
-                if (coop::inGame()) {  // coop : a terre jusqu'a la prochaine manche ; perdu quand tout le monde l'est
+                if (!coop::g_down) coop::g_fell = coords(p), coop::g_fellHeading = vh::invoke<float>(id::GET_ENTITY_HEADING, p);
+                if (perks::secondLife(t)) {
+                    // seul avec Quick Revive : perks::frame le ramene des que le jeu le fait reapparaitre
+                } else if (coop::inGame()) {  // coop : a terre jusqu'a la prochaine manche ; perdu quand tout le monde l'est
                     if (!coop::g_down) {
                         coop::g_down = true;
                         g_outSince = 0;
                         logf("joueur mort a la manche %d (coop : retour a la prochaine manche)", g_round);
-                        notify(T("Tu es mort. Tu reviens \xC3\xA0 la prochaine manche si un co\xC3\xA9quipier tient.",
-                                 "You died. You come back next round if a teammate holds on."));
+                        notify(T("Tu es mort. Tu reviens \xC3\xA0 la prochaine manche, ou plus t\xC3\xB4t si un co\xC3\xA9quipier te rel\xC3\xA8ve.",
+                                 "You died. You come back next round, or sooner if a teammate revives you."));
                     }
                 } else {
                     logf("joueur mort a la manche %d", g_round);
@@ -5894,10 +6247,15 @@ void mainFiber() {
             }
             updatePause(t);
             boxw::frame(t);
+            punch::frame(t);
+            perks::frame(t);
+            sky::frame(t);
+            theatre::shopFrame(t);
+            hitch::frame(t);
             if (g_phase == Phase::Wave) trackHits();
             if (playing()) updateBonuses();
             if (running()) temper::guard(t);
-            if (!coop::guestGame() && !g_paused && (playing() || g_phase == Phase::Preparing) && !g_loading) paths::tick(t);
+            if (!coop::guestGame() && !g_paused && (playing() || g_phase == Phase::Preparing) && !g_loading && !sky::on()) paths::tick(t);
             if (coop::guestGame()) {
                 // Invite : l'hote decide des manches et des zombies ; ici les copies suivent ses positions.
                 if (g_phase == Phase::Wave) coop::updateCopies();
@@ -5974,6 +6332,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         loadConfig();
         loadSounds();
         loadZones();
+        sky::addZone();
         scriptRegister(module, mainFiber);
         scriptRegister(module, workerFiber);
         keyboardHandlerRegister(onKey);
@@ -5981,6 +6340,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         if (HANDLE process = g_renderProcess.exchange(nullptr)) CloseHandle(process);
         temper::unlock();  // rechargement du mod (Inser) en pleine partie : rendre le profil
         if (blackout::g_on) blackout::clearVars();
+        sky::wind::restore();
         keyboardHandlerUnregister(onKey);
         scriptUnregister(module);
         if (g_log) fclose(g_log);
