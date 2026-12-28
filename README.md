@@ -92,7 +92,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 | **Mystery box** | A real 3D chest standing in each of the four maps, marked on the map. Walk up to it and press **E**: $1,500, once every 5 rounds. It rattles, opens, the weapons cycle above it in 3D, and yours stays in the air for 12 seconds: press **E** again to take it. The colour of its name gives the rarity: *Common*, *Rare*, *Cursed* or *Demonic*. In co-op everyone sees the same draw. No box on zones you add yourself. |
 | **Weapon upgrade** | The **Pack a Punch** machine stands in every map. Walk up to it with a gun in your hands and press **E**: for $5,000 the gun goes in, and comes back multicoloured with **double damage**. Once per gun. |
 | **Perks** | Four machines, one purchase each per game, their icons stay on screen: **Juggernog** (1.5× health, $2,500), **Speedcola** (reload twice as fast, $3,000), **Double Tap** (1.5× damage, $2,000), **Quick Revive** ($1,500: a second life when you play alone, teammates revived twice as fast in co-op). |
-| **Custom maps** | Play maps made by the community, with paid doors, wall weapons and their own zombie spawns, or make yours in Blender. Get them on the [Discord](https://discord.gg/pPHJhqWk2c). See [Custom maps](#custom-maps). |
+| **Custom maps** | Play maps made by the community, with paid doors, wall weapons and their own zombie spawns, or make yours in Blender. Get them, including maps from other games, on the [Discord](https://discord.gg/pPHJhqWk2c). See [Custom maps](#custom-maps). |
 | **Power-ups** | Each kill has a small chance (4%, configurable) to drop one: **Instant Kill** (one bullet kills, 30 s), **Double Cash** (2× money per kill, 60 s), **Full Ammo** (all weapons full), **Nuke** (every zombie bursts into flames). Keep them and use them when you want from the *Power-ups* menu. |
 | **Atmosphere** | Forced night, no wanted level, NPCs and traffic cleared around you, 3D positional zombie voices (XAudio2 / X3DAudio). |
 | **Blackout** | An option for every map, in the F4 menu: street lights, signs, windows, interiors and car lights are all out. Only the moon, muzzle flashes, fire and your flashlight are left. In co-op the host decides. |
@@ -305,7 +305,7 @@ that downloads programs is also what malware does. Here is exactly what happens,
 ### Custom maps
 
 **Where to get them:** maps are not in the zip and not on this page. The community shares them on the **[Discord server](https://discord.gg/pPHJhqWk2c)**,
-in the custom maps channel, including classic zombies maps.
+in the custom maps channel, including classic zombies maps from other games.
 
 <p align="center">
   <a href="https://discord.gg/pPHJhqWk2c" title="Join the Discord"><img src="docs/images/button-discord-en.png" alt="Join the Discord" width="49%"></a>
@@ -498,7 +498,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 | **Boîte mystère** | Un vrai coffre en 3D, posé dans chacune des quatre cartes et marqué sur la carte. Va le voir et appuie sur **E** : 1 500 $, une fois toutes les 5 manches. Il tremble, s'ouvre, les armes défilent au-dessus en 3D, et la tienne reste en l'air 12 secondes : appuie encore sur **E** pour la prendre. La couleur de son nom donne la rareté : *Ordinaire*, *Rare*, *Maudite* ou *Démoniaque*. En coop, tout le monde voit le même tirage. Pas de boîte dans les zones que tu ajoutes toi-même. |
 | **Amélioration d'arme** | La machine **Pack a Punch** est dans toutes les cartes. Va la voir avec une arme à feu en main et appuie sur **E** : pour 5 000 $, l'arme entre dans la machine et ressort multicolore, avec des **dégâts doublés**. Une fois par arme. |
 | **Atouts** | Quatre machines, un seul achat chacune par partie, leurs icônes restent à l'écran : **Juggernog** (vie ×1,5, 2 500 $), **Speedcola** (rechargement deux fois plus rapide, 3 000 $), **Double Tap** (dégâts ×1,5, 2 000 $), **Quick Revive** (1 500 $ : une deuxième vie en solo, équipiers relevés deux fois plus vite en coop). |
-| **Maps perso** | Joue aux maps de la communauté, avec portes à acheter, armes murales et leurs propres apparitions de zombies, ou crée la tienne dans Blender. Elles sont sur le [Discord](https://discord.gg/pPHJhqWk2c). Voir [Maps perso](#maps-perso). |
+| **Maps perso** | Joue aux maps de la communauté, avec portes à acheter, armes murales et leurs propres apparitions de zombies, ou crée la tienne dans Blender. Elles sont, avec des maps venant d'autres jeux, sur le [Discord](https://discord.gg/pPHJhqWk2c). Voir [Maps perso](#maps-perso). |
 | **Bonus** | Chaque zombie tué a une petite chance (4 %, réglable) d'en laisser un : **Mort instantanée** (une balle suffit, 30 s), **Points doublés** (argent ×2 par zombie, 60 s), **Munitions max** (toutes les armes pleines), **Nuke** (tous les zombies prennent feu). Tu les gardes et tu les utilises quand tu veux depuis *Mes bonus*. |
 | **Ambiance** | Nuit forcée, aucun avis de recherche, PNJ et circulation retirés autour de toi, voix des zombies en 3D (XAudio2 / X3DAudio). |
 | **Blackout** | Une option pour toutes les cartes, dans le menu F4 : lampadaires, enseignes, fenêtres, intérieurs et phares sont éteints. Il ne reste que la lune, les tirs, le feu et ta lampe. En coop, c'est l'hôte qui décide. |
@@ -722,7 +722,7 @@ tu puisses le vérifier toi-même.
 ### Maps perso
 
 **Où les trouver :** les maps ne sont ni dans le zip, ni sur cette page. La communauté les partage sur le **[serveur Discord](https://discord.gg/pPHJhqWk2c)**,
-dans le salon des maps perso, y compris des maps zombies classiques.
+dans le salon des maps perso, y compris des maps zombies classiques venant d'autres jeux.
 
 <p align="center">
   <a href="https://discord.gg/pPHJhqWk2c" title="Rejoins le Discord"><img src="docs/images/button-discord-fr.png" alt="Rejoins le Discord" width="49%"></a>
