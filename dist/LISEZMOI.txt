@@ -39,7 +39,7 @@ INSTALLATION (VISE)
 FICHIERS
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
-  mods\ZombieMode\         boite mystere (boite, boite3d), sons, zones (zones.txt)
+  mods\ZombieMode\         boite mystere (boite, boite3d), animations des zombies (anims), sons, zones (zones.txt)
   mods\ZombieMode\custom map\  tes maps perso, vide au depart / your custom maps, empty at first
   mods\ZombieMode\ui\      images du menu et du HUD (faites par le mod, rien du jeu)
   mods\ZombieMode\outils\  vrais modeles des armes dans la boite, rendus tout seuls (voir plus bas)
@@ -83,8 +83,7 @@ MAPS PERSO / CUSTOM MAPS
   To make one, open "Map maker\map-maker.html".
 
 SONS
-  Les voix des zombies et les sons d'utilisation des 4 bonus ne sont pas fournis.
-  Mets tes propres fichiers WAV (PCM 16 bits) dans mods\ZombieMode\sons :
+  Tous les sons sont fournis. Pour en changer un, remplace le fichier WAV (PCM 16 bits) du meme nom dans mods\ZombieMode\sons :
     bonus_mort_instantanee.wav, bonus_points_doubles.wav, bonus_munitions_max.wav, bonus_nuke.wav,
     premiere_manche.wav (debut de la 1re manche, facultatif),
     boite_musique.wav (quand tu payes la boite, facultatif, environ 6 s),

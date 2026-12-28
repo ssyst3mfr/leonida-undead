@@ -320,7 +320,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.1.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.2.0";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
@@ -1248,8 +1248,20 @@ struct Zombie {
     sync::Follow follow;             // copie : sa marche vers la position a montrer
     Vector3 netVel, lastPos;         // original : vitesse et position au dernier envoi
     double lastPosAt = 0;
+    // Animations du mod (zanims.h) : clip de deplacement en cours, sa cadence et son pas ; attaque commencee a hitAt
+    int anim = 0, blows = 0;
+    float rate = 0.f, phase = 0.f, speed = 0.f;
+    uint64_t animAt = 0, animSet = 0, checkAt = 0, hitAt = 0, nextHit = 0, turnAt = 0, peaceAt = 0, chasedAt = 0;
+    bool checked = false;
 };
 std::vector<Zombie> g_z;
+namespace zanim {
+bool active();            // les zombies utilisent nos animations ; faux : le combat du jeu
+void begin();             // worker, pendant la preparation
+void end();               // worker, a l'arret
+void release();           // worker, tout a la fin
+void frame(uint64_t t);   // principale, chaque image
+}  // namespace zanim
 bool g_paused = false;   // menu F4 ouvert pendant une partie : zombies figes
 void loadBoxTextures();
 void releaseBoxTextures();
@@ -1341,7 +1353,8 @@ bool pounces(int sp) { return sp >= kPanther; }
 // La tache de combat du jeu : zombies et chiens seulement. Les fauves et l'ours y sautent sur le joueur (prise avec un
 // bouton a marteler) et le tuent d'un coup, quelle que soit sa vie (issue #8) ; coyotes et sangliers peuvent y rester
 // plantes sur place. Eux courent sur leur proie et mordent (morsure du mod).
-bool gameCombat(int sp) { return sp < kDogs; }
+// Les zombies n'y vont plus quand nos animations sont la : le mod fait leur attaque (zanims.h).
+bool gameCombat(int sp) { return sp < 0 ? !zanim::active() : sp < kDogs; }
 float biteRange(int sp) { return pounces(sp) ? 2.6f : 2.2f; }
 bool g_special = false;
 std::deque<int> g_queue;  // animaux encore a faire venir
@@ -1922,6 +1935,11 @@ void finishOff(const Ped& p) {
 // Va vers sa proie : les animaux courent, les zombies marchent.
 void chase(Zombie& z, const Ped& target) {
     const bool animal = z.species >= 0;
+    if (!animal && zanim::active()) {  // il s'approche assez pour frapper, et presse le pas a la fin
+        const bool close = z.prey.x != 0.f && dist(coords(z.ped), z.prey) < 7.f;
+        vh::invoke<void>(id::TASK_GO_TO_ENTITY, z.ped, target, -1, 1.0f, z.runner ? 2.0f : close ? 1.4f : 1.0f);
+        return;
+    }
     vh::invoke<void>(id::TASK_GO_TO_ENTITY, z.ped, target, -1, animal ? 1.2f : 1.5f, animal ? 3.0f : 1.0f);
 }
 
@@ -1987,7 +2005,7 @@ void setupZombie(Zombie& z, const Ped& target) {
         z.nextTask = 0;  // skymap.h le conduit des le prochain tour
         return;
     }
-    if (z.runner && z.species < 0) {
+    if (z.runner && z.species < 0 && gameCombat(z.species)) {
         vh::invoke<void>(id::TASK_COMBAT_PED, p, target, 0u, 0, 0, 0);
         z.engaged = true;
     } else {
@@ -2744,6 +2762,14 @@ void updateZombies() {
                 z.nextTask = 0;
             }
         }
+        if (z.species < 0 && zanim::active()) {  // il marche ou court sur sa proie ; zanims.h fait l'attaque
+            // Arrive, sa tache se termine : la relancer vite si le joueur recule.
+            if (!z.hitAt && d > 1.3f && (t >= z.nextTask || (z.speed < 0.3f && t - z.chasedAt > 500))) {
+                chase(z, p);
+                z.chasedAt = t, z.nextTask = t + 2500;
+            }
+            continue;
+        }
         if (!gameCombat(z.species) || z.stall.level) {  // jamais en combat : il court sur sa proie et mord
             if (t >= z.nextTask) {
                 const bool fights = vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, p);  // le jeu l'y a remis tout seul
@@ -3337,6 +3363,7 @@ void startMode(int zone) {
         }
         progress::set(progress::BOX, 0.f, T("Bo\xC3\xAEte myst\xC3\xA8re", "Mystery box"));
         boxw::begin();
+        zanim::begin();
         progress::set(progress::PUNCH, 0.f, "Pack a Punch");
         punch::begin();
         progress::set(progress::SPOTS, 0.f, T("Places des machines \xC3\xA0 atouts", "Perk machine places"));
@@ -3407,6 +3434,7 @@ void stopMode(const char* why) {
         boxw::end();
         punch::end();
         perks::end();
+        zanim::end();
         deleteAllZombies();
         for (const ZModel& m : g_models) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m.key);
         Ped p = me();
@@ -3437,6 +3465,7 @@ void stopMode(const char* why) {
         boxw::release();
         punch::release();
         perks::release();
+        zanim::release();
         g_loading = false;
         g_zone = -1;
         g_outSince = 0;
@@ -5576,7 +5605,7 @@ void updateCopies() {
                 z.engaged = true;
                 z.nextTask = t + 2500;
             }
-        } else {
+        } else if (!z.hitAt) {  // sinon il joue son attaque (zanims.h)
             if (z.engaged) {
                 vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
                 z.engaged = false;
@@ -6132,6 +6161,7 @@ void drawTeam() {
 #include "perks.h"
 #include "skymap.h"
 #include "theatre_shop.h"
+#include "zanims.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vrais modeles des armes de la boite mystere. Le mod est livre avec des armes en blocs (rien du jeu dans la release).
@@ -6325,6 +6355,7 @@ void mainFiber() {
                     startRound(g_round + 1);
                 }
             }
+            zanim::frame(t);
             if (g_phase == Phase::GameOver && t >= g_phaseUntil) stopMode("joueur mort");
         }
         if (g_zonesDirtyAt && t - g_zonesDirtyAt > 700) {

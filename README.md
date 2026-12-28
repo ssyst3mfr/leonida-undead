@@ -85,6 +85,7 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 | | |
 |---|---|
 | **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers) whose health never goes up; it always ends with a Full Ammo. |
+| **Zombies** | Their own walk, run and attack, made for the mod: they shamble, then claw at you with both hands. Step back or slip behind them and they miss. |
 | **Zones** | Pick an arena: **Prison**, **Junkyard**, **Port Area** or **Zoo**, the **Test Room** (a small closed room in the sky), or add your own in `zones.txt`. Each map shows its difficulty: at the Zoo (medium), zombies spawn closer to you. You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
 | **Intro** | No loading screen: the camera dives from the sky to your character, flies a full circle around the zone, comes back to you, and the first round starts. **Enter**, **Space** or **Esc** skips it. |
 | **Start** | You start every map with a Klose K17 pistol. |
@@ -170,7 +171,7 @@ Close it when you are done: it is not needed while you play. Windows may warn ab
 
 #### By hand
 
-1. Download **`LeonidaUndead-v2.1.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Download **`LeonidaUndead-v2.2.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist).
@@ -187,6 +188,7 @@ vodka\
    ├─ ZombieMode.asi
    ├─ ZombieMode.ini
    └─ ZombieMode\
+      ├─ anims\      (zombie walk, run and attack)
       ├─ boite\      (weapon images, used until the 3D weapons are ready)
       ├─ boite3d\    (3D models: mystery box, machines, test room)
       ├─ custom map\ (the maps you add)
@@ -500,6 +502,7 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 | | |
 |---|---|
 | **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres) dont la vie ne monte jamais ; elle finit toujours par un Munitions max. |
+| **Zombies** | Leur propre marche, course et attaque, faites pour le mod : ils titubent, puis te griffent à deux mains. Recule ou passe derrière eux et ils te ratent. |
 | **Zones** | Tu choisis une arène : **Prison**, **Junkyard**, **Zone Portuaire** ou **Zoo**, la **Test Room** (petite salle fermée dans le ciel), ou les tiennes dans `zones.txt`. Chaque carte affiche sa difficulté : au Zoo (moyen), les zombies apparaissent plus près de toi. Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
 | **Intro** | Pas d'écran de chargement : la caméra plonge du ciel jusqu'à ton personnage, fait un tour complet de la zone, revient à toi, et la première manche commence. **Entrée**, **Espace** ou **Échap** la passe. |
 | **Départ** | Tu commences toutes les cartes avec un pistolet Klose K17. |
@@ -585,7 +588,7 @@ Ferme-le quand tu as fini : il ne sert pas pendant le jeu. Windows peut préveni
 
 #### À la main
 
-1. Télécharge **`LeonidaUndead-v2.1.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+1. Télécharge **`LeonidaUndead-v2.2.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas).
@@ -604,6 +607,7 @@ vodka\
    ├─ ZombieMode.asi
    ├─ ZombieMode.ini
    └─ ZombieMode\
+      ├─ anims\      (marche, course et attaque des zombies)
       ├─ boite\      (images des armes, en attendant les armes 3D)
       ├─ boite3d\    (modèles 3D : boîte mystère, machines, salle de test)
       ├─ custom map\ (les maps que tu ajoutes)

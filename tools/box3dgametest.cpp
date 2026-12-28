@@ -30,6 +30,13 @@ int g_wall = 0;                                 // 1 : quatre murs a 12 m autour
 Vector3 g_from, g_to;
 uint64_t g_gone = 0;                            // objet efface par le jeu
 int g_fail = 0, g_count = 0;
+struct Played { uint64_t who; uint32_t dict, clip, mask; float phase, rate; int ms; uint64_t flags, task; };
+std::vector<Played> g_played;                   // animations lancees
+std::vector<uint64_t> g_order;                  // natives appelees, dans l'ordre
+std::unordered_map<uint64_t, Vector3> g_zpos;   // zombies : position, vitesse, cap
+std::unordered_map<uint64_t, float> g_zspeed, g_zhead;
+int g_blows = 0, g_blowHp = 0;                  // coups recus par le joueur
+bool g_plays = true, g_fights = false;
 void check(bool ok, const char* what) {
     ++g_count;
     if (!ok) ++g_fail, printf("RATE : %s\n", what);
@@ -41,10 +48,24 @@ VH_API uint64_t* nativeCall() {
     static uint64_t r[16];
     memset(r, 0, sizeof r);
     ++g_calls[g_id];
+    g_order.push_back(g_id);
     if (g_id == id::PLAYER_PED_ID) r[0] = r[1] = 1;
     else if (g_id == id::DOES_ENTITY_EXIST) r[0] = g_exists && !(g_gone && !g_args.empty() && g_args[0] == g_gone);
     else if (g_id == id::SET_ENTITY_VISIBLE && g_args.size() > 2) g_visible[g_args[0]] = (g_args[2] & 0xFF) != 0;
-    else if (g_id == id::GET_ENTITY_COORDS) memcpy(r, &g_mePos, sizeof g_mePos);
+    else if (g_id == id::GET_ENTITY_COORDS) { const auto it = g_zpos.find(g_args[0]); memcpy(r, it == g_zpos.end() ? &g_mePos : &it->second, sizeof g_mePos); }
+    else if (g_id == zanim::kPlay) {
+        const auto* b = reinterpret_cast<const uint8_t*>(g_args[2]);
+        Played a{g_args[0]};
+        memcpy(&a.dict, b + 0x08, 4), memcpy(&a.clip, b + 0x0C, 4), memcpy(&a.phase, b + 0x10, 4), memcpy(&a.rate, b + 0x14, 4);
+        memcpy(&a.mask, b + 0x1C, 4), memcpy(&a.ms, b + 0x28, 4), memcpy(&a.flags, b + 0x38, 8), memcpy(&a.task, b + 0x40, 8);
+        g_played.push_back(a);
+    }
+    else if (g_id == zanim::kPlaying) r[0] = g_plays;
+    else if (g_id == zanim::kSpeed) memcpy(r, &g_zspeed[g_args[0]], 4);
+    else if (g_id == id::GET_ENTITY_HEADING && g_zhead.count(g_args[0])) memcpy(r, &g_zhead[g_args[0]], 4);
+    else if (g_id == id::SET_ENTITY_HEADING && g_zhead.count(g_args[0])) memcpy(&g_zhead[g_args[0]], &g_args[2], 4);
+    else if (g_id == id::IS_PED_IN_COMBAT) r[0] = g_fights;
+    else if (g_id == id::APPLY_DAMAGE_TO_PED && g_args[0] == 1) ++g_blows, g_blowHp += int(g_args[2]);
     else if (g_id == id::SET_ENTITY_COORDS_NO_OFFSET && g_args.size() > 4) {
         memcpy(&g_at[g_args[0]], &g_args[2], sizeof(Vector3));
         if (g_args[0] == 3) memcpy(&g_lidAt, &g_args[2], sizeof g_lidAt);
@@ -1359,6 +1380,94 @@ void loadingTest() {
     cine::g_step = cine::S_OFF, g_jobs.clear();
     perks::g_setting = false, g_loading = false, g_phase = ::Phase::Off;
 }
+// Marche, course et attaque des zombies (zanims.h)
+void animsTest() {
+    const auto before = g_zpos;
+    const uint32_t kWalk = zanim::kClips[1].hash, kRun = zanim::kClips[2].hash, kHit = zanim::kClips[3].hash;
+    g_phase = ::Phase::Wave, g_mePos = {0, 0, 0}, g_dead = false, g_hp = g_maxHp = 200, g_origMaxHp = 200;
+    zanim::g_on = zanim::g_react = true, zanim::g_seen = zanim::g_miss = 0;
+    const uint64_t t0 = now() + 100000;
+    uint64_t t = t0;
+    const auto fresh = [&](float y, float speed, bool runner = false, int species = -1) {
+        g_z.clear(), g_z.emplace_back();
+        Zombie& z = g_z[0];
+        z.ped.a = z.ped.b = 900, z.runner = runner, z.species = species, z.lastNear = z.lastSeen = z.lastMove = z.born = t, z.nextVoice = ~0ull;
+        g_zpos[900] = {0, y, 0}, g_zspeed[900] = speed, g_zhead[900] = 3.14159f;  // il regarde le joueur
+        g_played.clear(), g_order.clear(), g_calls.clear(), g_blows = g_blowHp = 0, g_fights = false, g_plays = true;
+    };
+    const auto run = [&](uint64_t ms) { for (const uint64_t end = t + ms; t < end; t += 16) zanim::frame(t); };
+    fresh(10.f, 1.3f), run(4000);
+    check(!g_played.empty() && g_played.back().clip == kWalk && g_played[0].dict == zanim::kDict, "animations : il marche avec notre marche");
+    check(g_played.back().mask == zanim::kNoMover && g_played.back().flags == 1 && g_played.back().task == 1, "animations : en boucle, sans toucher au deplacement");
+    check(std::fabs(g_played.back().rate - 1.3f / 1.1f) < 0.15f && g_played.size() <= 6, "animations : cadence de sa vitesse, sans relances en rafale");
+    g_zspeed[900] = 3.6f, run(1500);
+    check(g_played.back().clip == kRun && std::fabs(g_played.back().rate - 3.6f / 3.2f) < 0.2f, "animations : il court avec notre course");
+    const size_t many = g_played.size();
+    run(4000);
+    check(g_played.size() == many, "animations : course stable, aucune relance");
+    g_plays = false, run(700), g_plays = true;
+    check(g_played.size() > many, "animations : coupee par le jeu, relancee");
+    g_zspeed[900] = 0.f, run(1500);
+    check(g_z[0].anim == 0 && g_calls[id::CLEAR_PED_SECONDARY_TASK] > 0, "animations : a l'arret, plus de marche");
+
+    fresh(1.3f, 1.2f), run(480);
+    check(g_played.size() == 1 && g_played[0].clip == kHit && g_played[0].mask == 0 && g_played[0].task == 0 && g_blows == 0, "attaque : notre geste, corps entier, rien avant que la main arrive");
+    run(60);
+    check(g_blows == 1 && g_blowHp == 10, "attaque : premier coup a 0,5 s, 5 % de la vie");
+    check(g_played.back().who == 1 && g_played.back().dict == zanim::kReact && g_played.back().mask == zanim::kUpperOnly && g_played.back().ms == 650, "attaque : le joueur encaisse, haut du corps");
+    run(260);
+    check(g_blows == 2, "attaque : deuxieme coup a 0,73 s");
+    run(500);
+    check(g_blows == 2 && g_z[0].hitAt, "attaque : deux coups par geste, pas plus");
+    run(200);
+    check(!g_z[0].hitAt, "attaque : finie a 1,4 s");
+    run(3000);
+    check(g_blows >= 4 && g_blows <= 6, "attaque : il recommence");
+    g_maxHp = 500, g_blowHp = g_blows = 0, run(4000), g_maxHp = 200;
+    check(g_blows && g_blowHp == 10 * g_blows, "attaque : Mastodonte ne rend pas les coups plus forts");
+
+    fresh(1.3f, 1.2f), run(200), g_zpos[900] = {0, 3.f, 0}, run(1000);
+    check(g_blows == 0, "attaque : esquivee en reculant");
+    fresh(1.3f, 1.2f), run(460), g_zpos[900] = {0, -1.3f, 0}, run(500);
+    check(g_blows == 0, "attaque : esquivee en passant derriere lui");
+    fresh(1.3f, 1.2f), g_zhead[900] = 0.f, run(560);
+    check(g_blows == 1 && std::fabs(std::remainder(g_zhead[900] - 3.14159f, 6.2831853f)) < 0.05f, "attaque : il se tourne vers le joueur");
+    fresh(1.3f, 1.2f), g_zpos[900].z = 3.f, run(1000);
+    check(g_played.empty() || g_played[0].clip != kHit, "attaque : pas d'un etage a l'autre");
+    fresh(1.3f, 1.2f), run(200), g_z[0].dead = true, run(1000);
+    check(g_blows == 0 && !g_z[0].hitAt, "attaque : tue en plein geste, plus de coup");
+    fresh(1.3f, 1.2f), g_dead = true, run(1000), g_dead = false;
+    check(g_blows == 0 && std::none_of(g_played.begin(), g_played.end(), [&](const Played& a) { return a.clip == kHit; }), "attaque : joueur mort, on arrete");
+
+    // Jamais le combat du jeu pour un zombie, a toute distance ; les chiens le gardent
+    for (const bool runner : {false, true})
+        for (const float y : {30.f, 6.f, 2.f, 1.2f}) {
+            fresh(y, 1.f, runner), g_fights = y < 3.f;
+            setupZombie(g_z[0], me());
+            for (int k = 0; k < 40; ++k) updateZombies(), run(100);
+            check(g_calls[id::TASK_COMBAT_PED] == 0, "attaque : jamais le combat du jeu");
+            check(y < 1.5f || g_calls[id::TASK_GO_TO_ENTITY] > 0, "attaque : il va vers le joueur");
+        }
+    fresh(10.f, 1.f), g_fights = true, run(500);
+    check(g_calls[id::CLEAR_PED_TASKS_IMMEDIATELY] > 0, "attaque : remis en combat par le jeu, il en sort");
+    fresh(3.f, 1.f, false, 0), updateZombies();
+    check(g_calls[id::TASK_COMBAT_PED] == 1 && !gameCombat(kTiger), "animaux : rien ne change");
+    run(1000);
+    check(g_played.empty(), "animaux : pas d'animation de zombie");
+
+    // Le jeu refuse nos clips : retour au combat d'avant
+    fresh(1.3f, 1.2f), zanim::g_seen = zanim::g_miss = 0;
+    zanim::frame(t), g_plays = false, run(60000);
+    check(!zanim::active() && gameCombat(-1), "refus des clips : le combat du jeu revient");
+    g_calls.clear(), updateZombies();
+    check(g_calls[id::TASK_COMBAT_PED] == 1, "refus des clips : il attaque comme avant");
+
+    std::string why;
+    uint32_t file = 0;
+    check(box3d::load::checkFile(L"assets\\anims\\undead_anims.zcd", &why, zanim::kZcdVersion) && !box3d::load::checkFile(L"assets\\anims\\undead_anims.zcd", &why), "fichier des animations entier");
+    (void)file;
+    zanim::g_on = zanim::g_react = false, g_z.clear(), g_zpos = before, g_phase = ::Phase::Off, g_jobs.clear(), g_origMaxHp = 0, g_plays = true, g_fights = false;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1373,10 +1482,11 @@ int main(int argc, char** argv) {
     ui::g_measure = [](const char* t, float size, int, float) { return float(strlen(t)) * size * 0.3f; };
     box3d::Spot s;
     s.set = true, s.heading = 30;
-    // 1 : boite, machines, carte ; 2 : theatre et chargement ; rien : tout
+    // 1 : boite, machines, carte ; 2 : theatre et chargement ; 3 : animations des zombies ; rien : tout
     const int part = argc > 1 ? atoi(argv[1]) : 0;
-    if (part != 2) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), skyTest(), coopTest(s);
-    if (part != 1) customTest(), theatreTest(), doorsCoopTest(), loadingTest();
+    if (part == 0 || part == 3) animsTest();
+    if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), skyTest(), coopTest(s);
+    if (part == 0 || part == 2) customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);
     return g_fail != 0;
 }

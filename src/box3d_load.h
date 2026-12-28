@@ -137,7 +137,7 @@ bool verify(uint64_t* raw, std::string* why) {
 }
 
 // Fichier entier et bien forme : un .zdr tronque ferait tomber le jeu au chargement.
-bool checkFile(const std::wstring& path, std::string* why) {
+bool checkFile(const std::wstring& path, std::string* why, uint32_t version = 0x1FB1u) {
     FILE* f = _wfsopen(path.c_str(), L"rb", _SH_DENYNO);
     if (!f) { *why = "fichier absent"; return false; }
     uint32_t h[4] = {};
@@ -145,20 +145,20 @@ bool checkFile(const std::wstring& path, std::string* why) {
     _fseeki64(f, 0, SEEK_END);
     const uint64_t size = uint64_t(_ftelli64(f));
     fclose(f);
-    if (!got || h[0] != 0x38435352u /* RSC8 */ || h[1] != 0x1FB1u) { *why = "pas un modele du jeu"; return false; }
+    if (!got || h[0] != 0x38435352u /* RSC8 */ || h[1] != version) { *why = "pas un fichier du jeu attendu"; return false; }
     if (size != 16ull + (h[2] & 0x7FFFFFF0u) + (h[3] & 0xFFFFFFF0u)) { *why = "fichier abime (taille)"; return false; }
     return true;
 }
 
-bool openFile(uint64_t raw, const std::wstring& path, uint32_t* handle, std::string* why) {
-    if (!checkFile(path, why)) return false;
+bool openFile(uint64_t raw, const std::wstring& path, uint32_t* handle, std::string* why, uint32_t want = kDrawable, uint32_t version = 0x1FB1u) {
+    if (!checkFile(path, why, version)) return false;
     char p[250] = {};
     if (WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, p, sizeof(p), nullptr, nullptr) <= 0) { *why = "chemin trop long"; return false; }
     uint32_t entry = 0xFFFF, type = 0xFF;
     bool resource = false;
     if (!callOpen(raw, vspawn::g_imgLo + kRawVtable, p, &entry, &type, &resource)) { *why = "exception a l'ouverture"; return false; }
     if (entry == 0xFFFF) { *why = "le jeu n'ouvre pas le fichier"; return false; }
-    if (type != kDrawable || !resource) { *why = fmt("type inattendu %u", type); return false; }
+    if (type != want || !resource) { *why = fmt("type inattendu %u", type); return false; }
     *handle = entry;
     return true;
 }

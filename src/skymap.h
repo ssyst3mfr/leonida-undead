@@ -419,6 +419,7 @@ void relocate(Zombie& z, Vector3 player, uint64_t t) {
 }
 // Un tour de decision pour un zombie vivant. En ligne droite et tout pres : il attaque ; sinon il suit le chemin.
 void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
+    if (z.hitAt) return;  // il attaque (zanims.h)
     const P2 a{at.x, at.y}, b{c.x, c.y};
     const float d = gap(a, b);
     const bool fights = gameCombat(z.species), near_ = theatre::g_big ? theatre::sees(at, c) : g_grid.sees(a, b);
@@ -439,6 +440,7 @@ void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
         z.stall.level = 0;
         return;
     }
+    if (z.species < 0 && !fights && d < 1.2f && near_) return;  // contre sa proie : zanims.h le fait attaquer
     P2 to;
     if (theatre::g_big) {
         Vector3 v{};

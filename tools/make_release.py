@@ -1,5 +1,6 @@
 # Fait l'archive de la release a partir d'un dossier mods installe et teste (le jeu de l'auteur).
-# Usage : py tools\make_release.py <dossier mods> <version> [dossier de sortie, release\ sinon]
+# Usage : py tools\make_release.py <dossier mods> <version> [dossier de sortie, release\ sinon] [--all-sounds]
+#   --all-sounds : tous les sons du dossier mods, voix et musiques de tiers comprises (choix de Theo, voir THIRD-PARTY.md)
 #   ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
@@ -149,6 +150,8 @@ def check_maps(stage):
 
 
 def main():
+    every = '--all-sounds' in sys.argv
+    sys.argv = [a for a in sys.argv if a != '--all-sounds']
     mods, ver = sys.argv[1], sys.argv[2]
     name = 'LeonidaUndead-v' + ver
     out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, 'release')
@@ -173,6 +176,8 @@ def main():
     stage_box3d(BOX3D_DIR, os.path.join(dst, 'ZombieMode', 'boite3d'))
     # interface : images faites par tools\uibake.cpp (rien du jeu)
     shutil.copytree(os.path.join(ROOT, 'assets', 'ui'), os.path.join(dst, 'ZombieMode', 'ui'))
+    # marche, course et attaque des zombies : tools\anims3d, faites par nous
+    shutil.copytree(os.path.join(ROOT, 'assets', 'anims'), os.path.join(dst, 'ZombieMode', 'anims'))
     stage_extra(os.path.join(dst, 'ZombieMode'))
     os.makedirs(os.path.join(stage, 'Map maker'))
     subprocess.run(['node', os.path.join(ROOT, 'tools', 'convertisseur', 'assembler.js'), os.path.join(stage, 'Map maker', 'map-maker.html')], check=True)
@@ -181,9 +186,13 @@ def main():
     for f in PLAYER_TOOLS:
         shutil.copy2(os.path.join(ROOT, 'tools', 'box-render', f), os.path.join(dst, 'ZombieMode', 'outils'))
     kept, left = [], []
+    if every:
+        shutil.copytree(os.path.join(mods, 'ZombieMode', 'sons'), os.path.join(dst, 'ZombieMode', 'sons'), dirs_exist_ok=True)
     for f in sorted(os.listdir(os.path.join(mods, 'ZombieMode', 'sons'))):
         p = os.path.join(mods, 'ZombieMode', 'sons', f)
-        if os.path.isfile(p) and f.endswith('.wav') and f[:-4] in OUR_SOUNDS:
+        if every:
+            kept.append(f)
+        elif os.path.isfile(p) and f.endswith('.wav') and f[:-4] in OUR_SOUNDS:
             shutil.copy2(p, os.path.join(dst, 'ZombieMode', 'sons'))
             kept.append(f)
         else:
