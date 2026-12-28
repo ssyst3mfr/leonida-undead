@@ -1303,6 +1303,32 @@ void loadingTest() {
     for (n = 0; !done && n < 2000; ++n) { const double ms = n % 10 ? 16 : 300; t += uint64_t(ms), done = settled(ms, t); }
     check(done && t < 14000, "chargement : 12 s d'attente au plus");
     g_jobs.clear(), g_loading = false;
+    {   // Avancement : dans l'ordre des etapes, il monte de 0 a 100 % sans reculer ; ce qui est affiche ne le depasse pas
+        const ::Phase was = g_phase;
+        g_phase = ::Phase::Preparing;
+        progress::reset();
+        bool up = progress::g_at == 0.f, under = true;
+        float last = 0.f;
+        uint64_t at = 1000;
+        const auto seen = [&] {
+            up = up && progress::g_at >= last, last = progress::g_at;
+            for (int k = 0; k < 5; ++k) under = under && progress::drawn(at += 30) <= progress::g_at;
+        };
+        for (size_t k = 0; k < 35; ++k) progress::set(progress::MAP, k, 35, "Map pieces"), seen();
+        check(progress::g_what == "Map pieces 35/35" && progress::g_at > 0.4f && progress::g_at < 0.44f, "progression : morceaux comptes");
+        progress::set(progress::GUNS, 0.f, "Your weapons"), seen();
+        progress::g_models = 16;
+        for (int k = 0; k < 16; ++k) progress::model("x"), seen(), ++progress::g_modelsDone;
+        for (size_t k = 0; k < 48; ++k) progress::set(progress::VIEWS, k, 48, "View"), seen();
+        progress::set(progress::CALM, 0.5f, "y"), seen();
+        progress::set(progress::CALM, 0.1f, "y"), seen();
+        progress::set(progress::CALM, 3.f, "y"), seen();
+        for (int k = 0; k < 20; ++k) seen();
+        check(up && under && progress::g_at == 1.f && int(progress::g_drawn * 100.f + 0.01f) == 100, "progression : 0 a 100 %, jamais en arriere");
+        g_phase = ::Phase::Wave, progress::set(progress::MAP, 0.f, "z");
+        check(progress::g_what == "y", "progression : rien ne bouge hors du lancement");
+        progress::reset(), g_phase = was;
+    }
     perks::g_setting = true;
     g_prep = Prep{now()};
     loadRest(g_prep.startedAt);

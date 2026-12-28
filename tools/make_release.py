@@ -164,6 +164,9 @@ def main():
         with open(os.path.join(stage, VICEHOOK_DIR, f), 'wb') as h:
             h.write(data)
     shutil.copy2(os.path.join(ROOT, 'dist', 'ViceHook-LISEZMOI.txt'), os.path.join(stage, VICEHOOK_DIR, 'README-LISEZMOI.txt'))
+    # dossier des cartes perso, vide : un zip ne garde pas un dossier sans fichier, d'ou le README
+    os.makedirs(os.path.join(dst, 'ZombieMode', 'custom map'))
+    shutil.copy2(os.path.join(ROOT, 'dist', 'custom-map-README.txt'), os.path.join(dst, 'ZombieMode', 'custom map', 'README.txt'))
     boite = os.path.join(mods, 'ZombieMode', 'boite')
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
     stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))

@@ -78,7 +78,7 @@ console.error('weapon not found'); process.exit(1);
 const boite = path.join(T, 'boite');
 fs.mkdirSync(boite);
 const names = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(__dirname, '..', 'render.js'), '--list-weapons'], { encoding: 'utf8' })).map(w => w[0]);
-fs.writeFileSync(path.join(boite, 'base_00.png'), 'base');
+// comme dans la release : seulement les images d'armes (base_00.png n'y est plus depuis la 1.8.0)
 for (const n of names) for (const f of [`arme_${n}.png`, `arme_${n}_lum.png`]) fs.writeFileSync(path.join(boite, f), 'blocs ' + f);
 const snapshot = () => Object.fromEntries(fs.readdirSync(boite, { recursive: true }).map(f => [f, fs.statSync(path.join(boite, f)).isFile() ? fs.readFileSync(path.join(boite, f), 'latin1') : 'dir']));
 const before = snapshot();

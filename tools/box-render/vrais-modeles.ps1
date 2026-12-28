@@ -6,14 +6,15 @@
 # dans %LOCALAPPDATA%\LeonidaUndead\outils. Rien n'est installe dans Windows. Si quelque chose manque, les images en
 # blocs restent.
 # -Auto : sans fenetre ni question, 2 coeurs seulement (le jeu tourne), journal dans vrais-modeles.log, et le nombre
-# d'echecs dans vrais-modeles.etat (le mod arrete de reessayer apres 3).
-param([string]$Game = "", [switch]$Auto)
+# d'echecs dans vrais-modeles-2.etat (le mod arrete de reessayer apres 3).
+# -Setup : lance par LeonidaUndead-Setup, qui montre ces lignes et demande lui-meme le dossier du jeu (code 2).
+param([string]$Game = "", [switch]$Auto, [switch]$Setup)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = "Tls12"
 $tools = Join-Path $env:LOCALAPPDATA "LeonidaUndead\outils"
 $log = Join-Path $PSScriptRoot "vrais-modeles.log"
-$etat = Join-Path $PSScriptRoot "vrais-modeles.etat"
+$etat = Join-Path $PSScriptRoot "vrais-modeles-2.etat"
 
 function Say($text) {
     if ($Auto) { Add-Content $log "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $text" } else { Write-Host $text }
@@ -60,7 +61,7 @@ if (-not $mine) { exit 3 }   # deja en cours (jeu relance pendant le rendu) ; 3 
 try {
     New-Item -ItemType Directory $tools -Force | Out-Null
     if ($Auto) { [IO.File]::WriteAllText($log, ""); Say "Vrais modeles : rendu automatique lance par le mod" }
-    elseif (Get-Process vodka -ErrorAction SilentlyContinue) { Write-Warning "Ferme le jeu d'abord."; exit 1 }
+    elseif (-not $Setup -and (Get-Process vodka -ErrorAction SilentlyContinue)) { Write-Warning "Ferme le jeu d'abord."; exit 1 }
     $sixng = Get-Tool "sixng-0.49.0" "https://github.com/holdmysocks/SixNG/releases/download/v0.49.0/SixNG-v0.49.0-windows-x64.zip" `
         "36A96062DAB211BE48014C49B712222072D278D3FBECABAB1D8099E87AB1B74E" "sixng.exe"
     $node = (Get-Command node -ErrorAction SilentlyContinue).Source
@@ -73,7 +74,7 @@ try {
     if ($Game) { $base += @("--game", $Game) }
     $code = Invoke-Node $node $base
     # 2 : jeu introuvable, on demande le dossier au joueur (retenu ensuite dans %LOCALAPPDATA%\LeonidaUndead\jeu.txt)
-    while ($code -eq 2 -and -not $Auto) {
+    while ($code -eq 2 -and -not $Auto -and -not $Setup) {
         Add-Type -AssemblyName System.Windows.Forms
         $pick = New-Object System.Windows.Forms.FolderBrowserDialog
         $pick.Description = "Choisis le dossier du jeu (celui qui contient data.rpf et game_scarlett_master.exe)"

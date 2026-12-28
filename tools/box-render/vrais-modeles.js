@@ -127,7 +127,7 @@ function main(argv) {
   const opt = k => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   const boite = path.resolve(opt('--boite') || path.join(__dirname, '..', 'boite')), sixng = opt('--sixng');
   const b3d = path.resolve(opt('--boite3d') || path.join(boite, '..', 'boite3d')), lid = path.join(b3d, 'undead_lid.zdr');
-  if (!fs.existsSync(path.join(boite, 'base_00.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
+  if (!fs.existsSync(path.join(boite, 'arme_pistolet.png'))) { console.log(`${boite} n'est pas le dossier boite du mod`); return 1; }
   const game = findGame(opt('--game'), process.env, boite);
   if (!game) { console.log('Jeu introuvable : les images en blocs sont gardees.'); return 2; }  // 2 : vrais-modeles.ps1 demande le dossier
   console.log('Jeu : ' + game);

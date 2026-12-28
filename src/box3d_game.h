@@ -104,6 +104,7 @@ void nextArm(int i, unsigned run, int made) {
         logf("boite 3D : %d/%d armes en 3D", made, kBoxModels);
         return;
     }
+    progress::model(fmt(T("Armes 3D de la bo\xC3\xAEte %d/%d", "3D box weapons %d/%d"), i + 1, kBoxModels));
     const std::wstring dir = g_dir + L"\\ZombieMode\\boite3d";
     std::string why;
     box3d::Arm& a = box3d::g_arms[i];
@@ -120,6 +121,7 @@ void nextArm(int i, unsigned run, int made) {
         }
     }
     if (!a.ready) logf("boite 3D : arme %s en image (%s)", kBoxModel[i], why.c_str());
+    ++progress::g_modelsDone;
     post([i, run, made] { nextArm(i + 1, run, made); });
 }
 
@@ -160,6 +162,7 @@ void begin() {  // worker, pendant la preparation
     ready = true;  // en dernier : la fibre principale ne voit que du fini
     logf("boite 3D : posee");
     g_arming = true;
+    progress::g_models += kBoxModels;
     post([run = g_run] { nextArm(0, run, 0); });
 }
 

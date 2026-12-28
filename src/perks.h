@@ -452,6 +452,7 @@ void postSetup(int i, bool chain) {  // une machine par travail : le reste du je
     post([i, chain, run = g_run] {
         if (run != g_run) return;
         std::string why;
+        if (chain) progress::model(fmt("%s %s", T("Machine", "Machine"), kDef[i].name));
         if (g_m[i].spot.set && !g_m[i].ready) {
             const bool ok = setup(i, &why);
             remember();
@@ -460,6 +461,7 @@ void postSetup(int i, bool chain) {  // une machine par travail : le reste du je
             if (ok) logf("atouts : %s posee", kDef[i].name);
             else logf("atouts : %s absente (%s)", kDef[i].name, why.empty() ? "creation refusee" : why.c_str());
         }
+        if (chain) ++progress::g_modelsDone;
         if (chain && i + 1 < COUNT) postSetup(i + 1, true);
         else if (chain) g_setting = false;
     });
@@ -501,7 +503,7 @@ void begin() {  // worker, pendant la preparation, le joueur est au depart
         logf("atouts : %s en %.2f, %.2f, %.2f, cap %.0f", kDef[i].name, s.pos.x, s.pos.y, s.pos.z, s.heading);
     }
     g_setting = any;
-    if (any) postSetup(0, true);
+    if (any) progress::g_models += COUNT, postSetup(0, true);
 }
 
 // ---- achat ----

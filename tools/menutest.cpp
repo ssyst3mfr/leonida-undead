@@ -428,7 +428,11 @@ int wmain(int argc, wchar_t** argv) {
     g_zone = 3;
     g_phase = Phase::Preparing;
     g_loading = true;
+    progress::reset(), progress::set(progress::MAP, 12.f / 35.f, fmt("Morceaux de la carte %d/%d", 13, 35)), progress::g_drawn = progress::g_at;
     shot(out + L"\\21-loading-medium.png", 2);
+    g_en = true, progress::set(progress::CALM, 1.f, "Smoothing the frame rate"), progress::g_drawn = progress::g_at;
+    shot(out + L"\\21-loading-full.png", 2);
+    g_en = false;
     // Introduction : ciel, puis nom de la carte pendant le tour (l'image du jeu est derriere)
     cine::g_step = cine::S_SKY;
     cine::g_began = cine::g_from = now() - 2000;

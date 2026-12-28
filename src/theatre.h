@@ -407,12 +407,14 @@ bool build(std::vector<Object>& all, std::string* why) {
     std::sort(order.begin(), order.end(), [](size_t a, size_t b) { return flat(g_plan.parts[a].at, g_plan.start) < flat(g_plan.parts[b].at, g_plan.start); });
     for (const size_t k : order) {
         const Part& p = g_plan.parts[k];
+        progress::set(progress::MAP, float(all.size()) / float(np) * 0.9f, fmt(T("Morceaux de la carte %d/%d", "Map pieces %d/%d"), int(all.size()) + 1, int(np)));
         Object o;
         if (!one(raw, g_stem + partFile(int(k)), kHosts, std::size(kHosts), host, np - all.size() + 2, g_slots[k], p.at, p.lo, p.hi, &o, why)) { *why = fmt("morceau %d : ", int(k)) + *why; return false; }
         settle(o, p.at);
     }
     for (size_t k = 0; k < nl; ++k) {  // sans une porte, on joue quand meme
         const Leaf& l = g_plan.leaves[k];
+        progress::set(progress::MAP, 0.9f + 0.1f * float(k) / float(nl), fmt(T("Portes %d/%d", "Doors %d/%d"), int(k) + 1, int(nl)));
         Object o;
         if (!one(raw, g_stem + leafFile(l.id), kLeafHosts, std::size(kLeafHosts), leafHost, nl - k + 2, g_slots[np + k], l.hinge, l.lo, l.hi, &o, why)) { logf("theatre : porte %d absente (%s)", l.id, why->c_str()); continue; }
         settle(o, l.hinge);

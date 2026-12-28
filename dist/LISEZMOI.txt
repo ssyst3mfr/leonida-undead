@@ -3,6 +3,12 @@ LEONIDA UNDEAD - mode zombie pour GTA VI (hors ligne)
 https://github.com/ssyst3mfr/leonida-undead
 Discord (maps perso, aide / custom maps, help) : https://discord.gg/pPHJhqWk2c
 
+LE PLUS SIMPLE / THE EASY WAY
+  LeonidaUndead-Setup.exe (page GitHub, meme release) installe le mod, le met a jour, ajoute les maps perso, cree les
+  armes 3D de la boite et change les reglages, avec tous les launchers. Ferme-le ensuite et lance le jeu.
+  In English: LeonidaUndead-Setup.exe (same release on GitHub) installs and updates the mod, adds custom maps, makes the
+  3D weapons of the box and changes the settings, with every launcher. Then close it and start the game.
+
 INSTALLATION (VODKA)
   1. Ferme le jeu.
   2. Copie le CONTENU du dossier "mods" de cette archive dans le dossier "mods" a cote de vodka.exe
@@ -34,6 +40,7 @@ FICHIERS
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
   mods\ZombieMode\         boite mystere (boite, boite3d), sons, zones (zones.txt)
+  mods\ZombieMode\custom map\  tes maps perso, vide au depart / your custom maps, empty at first
   mods\ZombieMode\ui\      images du menu et du HUD (faites par le mod, rien du jeu)
   mods\ZombieMode\outils\  vrais modeles des armes dans la boite, rendus tout seuls (voir plus bas)
 

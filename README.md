@@ -161,7 +161,16 @@ Play alone in your own story-mode game, or with up to 3 friends in peer-to-peer 
 
 ### Installation
 
-1. Download **`LeonidaUndead-v2.0.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+#### The easy way: LeonidaUndead-Setup
+
+Download **`LeonidaUndead-Setup.exe`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest), close the game, open it and click **Install**.
+It finds your launcher (VODKA, VIctory, larp, darner, VISE and others, or a folder you choose), installs and updates the mod without touching your
+settings, adds custom maps (**Add a custom map**: `.zip`, `.rar` or `.7z`), makes the 3D weapons of the mystery box before you play, and changes the settings.
+Close it when you are done: it is not needed while you play. Windows may warn about an unknown program, because the file is not signed.
+
+#### By hand
+
+1. Download **`LeonidaUndead-v2.1.0.zip`** from the [latest release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. Close the game.
 3. Open the zip and copy **the contents of its `mods` folder** into the `mods` folder next to `vodka.exe`
    (create it if it does not exist).
@@ -254,7 +263,7 @@ do**: the first time you start the game with the mod, it renders the real weapon
 own game (no window, low priority, 2 CPU cores, a few minutes) and builds the 3D weapons that float above the box. When it is
 done, a notification tells you; the 3D weapons are there from the next game you start.
 The progress is in `mods\ZombieMode\outils\vrais-modeles.log`. After 3 failures it stops trying (delete
-`vrais-modeles.etat` next to it to try again); `real_models=0` in `ZombieMode.ini` turns it off.
+`vrais-modeles-2.etat` next to it to try again); `real_models=0` in `ZombieMode.ini` turns it off.
 
 To run it by hand instead, close the game and double-click `mods\ZombieMode\outils\vrais-modeles.bat`.
 
@@ -567,7 +576,16 @@ Joue seul dans ta partie du mode histoire, ou avec jusqu'à 3 amis en coop pair 
 
 ### Guide d'installation
 
-1. Télécharge **`LeonidaUndead-v2.0.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
+#### Le plus simple : LeonidaUndead-Setup
+
+Télécharge **`LeonidaUndead-Setup.exe`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest), ferme le jeu, ouvre-le et clique sur **Installer**.
+Il trouve ton launcher (VODKA, VIctory, larp, darner, VISE et d'autres, ou un dossier que tu choisis), installe le mod et le met à jour sans toucher à tes
+réglages, ajoute les maps perso (**Ajouter une map custom** : `.zip`, `.rar` ou `.7z`), crée les armes 3D de la boîte mystère avant que tu joues, et change les réglages.
+Ferme-le quand tu as fini : il ne sert pas pendant le jeu. Windows peut prévenir que le programme est inconnu, car le fichier n'est pas signé.
+
+#### À la main
+
+1. Télécharge **`LeonidaUndead-v2.1.0.zip`** depuis la [dernière release](https://github.com/ssyst3mfr/leonida-undead/releases/latest).
 2. **Ferme le jeu.**
 3. Ouvre le zip et copie **le contenu de son dossier `mods`** dans le dossier `mods` à côté de `vodka.exe`
    (crée-le s'il n'existe pas).
@@ -667,7 +685,7 @@ premier lancement du jeu avec le mod, il rend les vrais modèles des armes en ar
 (sans fenêtre, en priorité basse, sur 2 cœurs, quelques minutes) et fabrique les armes 3D qui flottent au-dessus de la
 boîte. Une fois fini, une notification te prévient ; les armes 3D sont là dès la partie suivante.
 L'avancement est dans `mods\ZombieMode\outils\vrais-modeles.log`. Après 3 échecs, il n'essaie plus (supprime
-`vrais-modeles.etat` à côté pour réessayer) ; `real_models=0` dans `ZombieMode.ini` le désactive.
+`vrais-modeles-2.etat` à côté pour réessayer) ; `real_models=0` dans `ZombieMode.ini` le désactive.
 
 Pour le lancer à la main, ferme le jeu et double-clique sur `mods\ZombieMode\outils\vrais-modeles.bat`.
 

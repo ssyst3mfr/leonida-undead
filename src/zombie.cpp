@@ -320,7 +320,8 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersion = "2.0.0";
+constexpr const char* kVersionTag = "LeonidaUndead 2.1.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
@@ -1442,6 +1443,31 @@ Vector3 g_returnPos;
 float g_returnHeading = 0.f;
 bool g_haveReturn = false, g_loading = false;
 bool g_cover = false;  // lancement sans camera d'intro : l'ecran de chargement reste d'un bout a l'autre, une seule fois
+// Avancement du lancement, 0 a 100 %, montre par l'ecran de chargement. Chaque etape a sa part, d'apres les durees mesurees
+// en jeu (Town, 43 s), et avance avec ce qui est vraiment fini. Il ne recule jamais.
+namespace progress {
+enum Step { MAP, FLOOR, ENEMIES, CLEAN, BOX, PUNCH, SPOTS, GUNS, MODELS, VIEWS, CALM, STEPS };
+constexpr float kFrom[STEPS + 1] = {0.f, 0.44f, 0.46f, 0.49f, 0.51f, 0.53f, 0.54f, 0.55f, 0.65f, 0.86f, 0.96f, 1.f};
+float g_at = 0.f, g_drawn = 0.f;
+uint64_t g_drawnAt = 0;
+int g_models = 0, g_modelsDone = 0;  // machines et armes 3D : deux files qui avancent en meme temps
+std::string g_what;
+void reset() { g_at = g_drawn = 0.f, g_drawnAt = 0, g_models = g_modelsDone = 0, g_what.clear(); }
+void set(Step s, float part, const std::string& what) {
+    if (g_phase != Phase::Preparing) return;
+    g_at = std::max(g_at, kFrom[s] + (kFrom[s + 1] - kFrom[s]) * std::clamp(part, 0.f, 1.f));
+    g_what = what;
+}
+void set(Step s, size_t done, size_t all, const char* what) {  // « Morceaux de la carte 12/35 »
+    set(s, all ? float(done) / float(all) : 1.f, fmt("%s %d/%d", what, int(std::min(done + 1, all)), int(all)));
+}
+void model(const std::string& what) { set(MODELS, g_models ? float(g_modelsDone) / float(g_models) : 0.f, what); }
+float drawn(uint64_t t) {  // rattrape la vraie valeur en douceur, sans jamais la depasser
+    const float dt = g_drawnAt ? std::min(float(t - g_drawnAt) / 1000.f, 0.1f) : 0.f;
+    g_drawnAt = t;
+    return g_drawn = std::min(g_at, g_drawn + std::max((g_at - g_drawn) * 8.f, 0.05f) * dt);
+}
+}  // namespace progress
 uint64_t g_outSince = 0;
 std::string g_overWhy;
 int g_edit = -1;              // zone ouverte dans l'editeur du menu
@@ -1657,6 +1683,7 @@ void teleportTo(Vector3 v, float heading) {
         vh::invoke<void>(id::REQUEST_COLLISION_AT_COORD, v);
         WAIT(100);
         steady = vh::invoke<bool>(id::HAS_COLLISION_LOADED_AROUND_ENTITY, p) ? steady + 1 : 0;
+        progress::set(progress::MAP, float(steady) / 8.f, T("D\xC3\xA9" "cor de la zone", "Zone scenery"));
     }
     vh::invoke<void>(id::NEW_LOAD_SCENE_STOP);
     vh::invoke<void>(id::SET_ENTITY_COORDS, p, v, FALSE, FALSE, FALSE, FALSE, -1.0f);
@@ -3178,6 +3205,7 @@ void tour(uint64_t startedAt) {
                 vh::invoke<void>(id::SET_CAM_ACTIVE, cam, TRUE);
                 vh::invoke<void>(id::RENDER_SCRIPT_CAMS, TRUE, FALSE, 0, TRUE, FALSE, 0);
             }
+            progress::set(progress::VIEWS, size_t(seen_ - 1), at.size() * 4, T("Textures de la carte, vue", "Map textures, view"));
             const uint64_t t = now();
             for (int f = 0; f < 3 || now() - t < 90; ++f) WAIT(0);
         }
@@ -3220,7 +3248,10 @@ void loadRest(uint64_t startedAt) {
         tour(startedAt);
         g_prep.last = 0;
     }
-    if (g_phase != Phase::Preparing || !settled(ms, t)) {
+    const bool calm = settled(ms, t);
+    // La derniere demi-seconde montre 100 %.
+    progress::set(progress::CALM, std::max(float(t - g_prep.calmAt) / 1500.f, float(t - g_prep.loadedAt) / 11500.f), T("Stabilisation des images", "Smoothing the frame rate"));
+    if (g_phase != Phase::Preparing || !calm) {
         post([startedAt] { loadRest(startedAt); });
         return;
     }
@@ -3233,6 +3264,7 @@ void startMode(int zone) {
     if (!theatre::prepare(g_zones[size_t(zone)])) return noMap();
     g_phase = Phase::Preparing;
     g_zone = zone;
+    progress::reset();
     g_outSince = 0;
     g_overWhy.clear();
     boxw::reset();
@@ -3285,7 +3317,9 @@ void startMode(int zone) {
         vh::invoke<void>(id::SET_RANDOM_TRAINS, FALSE);
         vh::invoke<void>(id::SET_RANDOM_BOATS, FALSE);
         lockTraffic(p);
+        size_t models = 0;
         for (ZModel& m : g_models) {
+            progress::set(progress::ENEMIES, models++, std::size(g_models), T("Mod\xC3\xA8les des zombies", "Zombie models"));
             m.ok = loadModel(m.key, 5000);
             logf("modele %s (0x%016llX) : %s", m.name, (unsigned long long)m.key, m.ok ? "charge" : "PAS charge");
         }
@@ -3296,13 +3330,18 @@ void startMode(int zone) {
             logf("aucun modele n'a dit charge : on essaie quand meme");
         }
         for (int i = 0; i < 3; ++i) {
+            progress::set(progress::CLEAN, float(i) / 3.f, T("Nettoyage de la zone", "Clearing the zone"));
             const SweepResult r = sweep(C.clearRadius, C.vehicleRadius, 40);
             logf("nettoyage de depart %d : %d PNJ, %d vehicules retires", i, r.peds, r.vehs);
             WAIT(150);
         }
+        progress::set(progress::BOX, 0.f, T("Bo\xC3\xAEte myst\xC3\xA8re", "Mystery box"));
         boxw::begin();
+        progress::set(progress::PUNCH, 0.f, "Pack a Punch");
         punch::begin();
+        progress::set(progress::SPOTS, 0.f, T("Places des machines \xC3\xA0 atouts", "Perk machine places"));
         perks::begin();
+        progress::set(progress::GUNS, 0.f, T("Tes armes", "Your weapons"));
         p = me();
         saveWeapons(p);
         stripAll(p);
@@ -4679,16 +4718,24 @@ void drawHud() {
         embers(t, 18, 0.9f);
         img(LOGO, 0.055f, 0.06f, 0.17f, 0);
         const bool back = g_phase == Phase::Stopping;
+        const bool real = g_phase == Phase::Preparing;  // lancement : vraie progression ; retour ou replacement : barre qui va et vient
         text(back ? T("RETOUR", "RETURNING") : T("CHARGEMENT DE LA ZONE", "LOADING ZONE"), 0.055f, 0.8f, 0.016f, 0xE04A4AFFu, 0, F_SBCOND, 0.35f);
         if (g_zone >= 0 && !back) {
             const Zone& z = g_zones[size_t(g_zone)];
             text(upper(zoneName(z.name)), 0.055f, 0.82f, 0.06f, kBone, 0, F_SBCOND, 0.03f, true);
             text(diffName(z.diff), 0.355f, 0.885f, 0.016f, diffColor(z.diff), 2, F_SBCOND, 0.2f);
         }
-        // barre qui va et vient
+        if (real) {
+            const float at = progress::drawn(t);
+            hline(0.055f, 0.91f, 0.3f, 0xE9E2D022u, 0.005f);
+            hline(0.055f, 0.91f, 0.3f * at, kRed, 0.005f);
+            text(progress::g_what, 0.055f, 0.924f, 0.018f, kBone, 0, F_RCOND, 0.04f);
+            text(fmt("%d %%", int(at * 100.f + 0.01f)), 0.355f, 0.92f, 0.024f, kBone, 2, F_SBCOND, 0.04f);
+        } else {
         const float p = std::fmod(float(t) / 1400.f, 1.f) * 1.3f, s0 = std::max(0.f, p - 0.3f), s1 = std::min(1.f, p);
         hline(0.055f, 0.91f, 0.3f, 0xE9E2D022u, 0.003f);
         if (s1 > s0) hline(0.055f + 0.3f * s0, 0.91f, 0.3f * (s1 - s0), kRed, 0.003f);
+        }
     }
     if (cine::g_openAt && t - cine::g_openAt < 450)  // introduction passee : retour du noir
         drawRect(0, 0, 1, 1, withAlpha(0x000000FFu, 1.f - float(t - cine::g_openAt) / 450.f));
@@ -6091,7 +6138,8 @@ void drawTeam() {
 // Au demarrage, si ces images sont encore les blocs, il lance ZombieMode\outils\vrais-modeles.ps1 -Auto en
 // arriere-plan : sans fenetre, en priorite basse et sur 2 coeurs, il rend les 12 armes depuis le jeu installe du
 // joueur (SixNG + render.js --models). Quand il a fini, une notification le signale et la prochaine ouverture de la
-// boite utilise les nouvelles images, sans relancer le jeu. Apres 3 echecs (vrais-modeles.etat), il ne reessaie plus ;
+// boite utilise les nouvelles images, sans relancer le jeu. Apres 3 echecs (vrais-modeles-2.etat), il ne reessaie plus ;
+// l'ancien vrais-modeles.etat est ignore : de la 1.8.0 a la 2.0.0, une installation neuve echouait toujours ;
 // journal dans ZombieMode\outils\vrais-modeles.log.
 // ---------------------------------------------------------------------------------------------------------------
 namespace realmodels {
@@ -6128,12 +6176,12 @@ void start() {
         logf("vrais modeles : les %d armes de la boite sont deja les vraies, en image et en 3D", real);
         return;
     }
-    const std::string etat = readAll(tools + L"vrais-modeles.etat");
+    const std::string etat = readAll(tools + L"vrais-modeles-2.etat");
     const size_t d = etat.find_first_of("0123456789");
     const int fails = d == std::string::npos ? 0 : atoi(etat.c_str() + d);
     if (fails >= 3) {
         logf("vrais modeles : %d echecs, plus d'essai automatique (voir ZombieMode\\outils\\vrais-modeles.log ; "
-             "supprimer vrais-modeles.etat pour reessayer)", fails);
+             "supprimer vrais-modeles-2.etat pour reessayer)", fails);
         return;
     }
     wchar_t sys[MAX_PATH] = {};
@@ -6328,7 +6376,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
         if (g_dir.size() > 10 && _wcsicmp(g_dir.c_str() + g_dir.size() - 10, L"\\.vise-hot") == 0) g_dir.resize(g_dir.size() - 10);
         vhopt::bind();
         g_log = _wfsopen((g_dir + L"\\ZombieMode.log").c_str(), L"w", _SH_DENYNO);
-        logf("ZombieMode %s charge depuis %ls (%s)", kVersion, g_dir.c_str(), vhopt::textFont ? "ViceHook complet" : "ViceHook sans polices, VISE ?");
+        logf("%s charge depuis %ls (%s)", kVersionTag, g_dir.c_str(), vhopt::textFont ? "ViceHook complet" : "ViceHook sans polices, VISE ?");
         loadConfig();
         loadSounds();
         loadZones();

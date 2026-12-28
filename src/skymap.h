@@ -212,6 +212,7 @@ bool build(std::string* why) {
     if (!verify(&raw, why)) return false;
     size_t host = 0;
     for (int k = 0; k < KINDS; ++k) {
+        progress::set(progress::MAP, size_t(k), size_t(KINDS), T("Morceaux de la carte", "Map pieces"));
         uint32_t file = 0;
         if (!openFile(raw, g_dir + L"\\ZombieMode\\boite3d\\" + kFiles[k], &file, why)) {
             if (k <= WALL12) return false;
@@ -296,6 +297,7 @@ void teleport(Vector3 v, float heading) {  // worker
         g_ready = true;
         logf("carte : construite en %.1f s", double(now() - at) / 1000.0);
     }
+    progress::set(progress::FLOOR, 0.f, T("Sol de la carte", "Map floor"));
     for (int tries = 1;; ++tries) {
     bool floor = false;  // les collisions arrivent un peu apres l'objet
     for (const uint64_t stop = now() + 4000; !floor && now() < stop; WAIT(50)) {
