@@ -56,7 +56,7 @@
 
 ## ▶ Trailer · Bande-annonce
 
-https://github.com/user-attachments/assets/d71e5b9e-57fc-4587-bb77-dff84e98373a
+https://github.com/user-attachments/assets/1d6b6bc0-2612-4a09-9cc2-5330134727b0
 
 <p align="center">
   <b>Trailer made in Blender. Not in-game footage.</b><br>
