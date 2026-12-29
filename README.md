@@ -60,7 +60,9 @@ Turn on **Blackout** and every street light, sign and window dies. Only the moon
 **Prison**, **Junkyard**, **Port Area** and **Zoo** are included, and since v2.3.0 the **Backrooms**: a big, hard map of our own, with doors to
 buy, weapons drawn in chalk on the walls and lights that fail.
 
-<img src="docs/images/backrooms.jpg" alt="An endless yellow corridor under neon lights, something is running towards you (picture made in Blender)" width="100%">
+https://github.com/user-attachments/assets/cf826e37-3ded-4a3d-8df9-212e56d39d40
+
+<p align="center"><sub>Made in Blender with the real map files, not in-game footage. Zombie motion: The 100STYLE Dataset - Ian Mason (CC BY 4.0).</sub></p>
 
 You can also [add maps made by the community, or build your own](docs/custom-maps.md) in Blender.
 
