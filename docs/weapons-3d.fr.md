@@ -20,14 +20,14 @@ Tu peux aussi l'indiquer toi-même :
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\dossier du jeu"`
 (le dossier qui contient `data.rpf`). Il télécharge une seule fois, dans `%LOCALAPPDATA%\LeonidaUndead\outils`
 (rien n'est installé dans Windows, et l'empreinte SHA-256 de chaque fichier est vérifiée) :
-- l'extracteur [SixNG](https://github.com/holdmysocks/SixNG) v0.49.0 (GPL-3.0, 28 Mo), qui lit les 12 modèles
+- l'extracteur [SixNG](https://github.com/holdmysocks/SixNG) v0.49.0 (GPL-3.0, 28 Mo), qui lit les 16 modèles
   d'armes de ton jeu dans un dossier temporaire effacé à la fin ;
 - un [Node.js](https://nodejs.org) v26.15.0 portable (41 Mo), seulement si `node` n'est pas déjà installé.
 
 Les nouvelles images remplacent `arme_<nom>.png` / `arme_<nom>_lum.png` dans `mods\ZombieMode\boite\`, et les images
 en blocs d'origine sont copiées dans `boite\blocs\`. Si le jeu, un modèle ou le rendu échoue, l'arme garde son image
 en blocs. Après une mise à jour du mod (qui remet les images en blocs), le mod les refait tout seul. Pour revenir en arrière, recopie
-`boite\blocs\*` dans `boite\`. Les armes 3D sont les 12 fichiers `undead_arme_*.zdr` de `boite3d\` (environ 110 Mo), et leurs couleurs améliorées les 12 `undead_punch_v1_*.zdr` (environ 100 Mo) ; une arme qui n'en a
+`boite\blocs\*` dans `boite\`. Les armes 3D sont les 12 fichiers `undead_arme_*.zdr` de `boite3d\` (environ 110 Mo), et leurs couleurs améliorées les 16 `undead_punch_v1_*.zdr` (environ 140 Mo, armes murales comprises) ; une arme qui n'en a
 pas garde son image. Ces images et modèles viennent du jeu : garde-les pour toi, ne les partage pas.
 
 ## Ce que le mod lance sur ton PC (transparence)

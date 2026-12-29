@@ -57,7 +57,12 @@ Active le **Blackout** : lampadaires, enseignes et fenêtres, tout s'éteint. Il
 
 ## Choisis ton terrain
 
-**Prison**, **Junkyard**, **Zone Portuaire** et **Zoo** sont fournis. Tu peux aussi [ajouter des maps de la communauté, ou créer la tienne](docs/custom-maps.fr.md) dans Blender.
+**Prison**, **Junkyard**, **Zone Portuaire** et **Zoo** sont fournis, et depuis la v2.3.0 les **Backrooms** : une grande carte difficile faite par
+nous, avec des portes à acheter, des armes dessinées à la craie sur les murs et des néons qui lâchent.
+
+<img src="docs/images/backrooms.jpg" alt="Un couloir jaune sans fin sous des néons, quelque chose court vers toi (image faite dans Blender)" width="100%">
+
+Tu peux aussi [ajouter des maps de la communauté, ou créer la tienne](docs/custom-maps.fr.md) dans Blender.
 
 En [coop](docs/coop.fr.md), envoie ton code d'invitation et tes amis te rejoignent : vos PC se parlent directement, sans serveur ni compte.
 

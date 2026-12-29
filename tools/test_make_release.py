@@ -108,4 +108,7 @@ with tempfile.TemporaryDirectory() as d:
     assert check_maps(d) is None
     put(d, os.path.join('custom map', 'X', 'x.dat'))
     assert 'x.dat' in check_maps(d)
+    os.remove(os.path.join(d, 'custom map', 'X', 'x.dat'))
+    put(d, os.path.join('maps', 'Backrooms', 'undead_map_backrooms.dat'))
+    assert check_maps(d) is None  # la carte du mod part dans le zip
 print('OK')

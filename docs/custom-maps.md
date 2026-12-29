@@ -2,7 +2,7 @@
 
 # Custom maps
 
-**Where to get them:** maps are not in the zip and not on this page. The community shares them on the **[Discord server](https://discord.gg/pPHJhqWk2c)**,
+**Where to get them:** apart from our own **Backrooms**, already in the mod, maps are not in the zip and not on this page. The community shares them on the **[Discord server](https://discord.gg/pPHJhqWk2c)**,
 in the custom maps channel, including classic zombies maps from other games.
 
 **Install a map:** put its folder in `mods\ZombieMode\custom map\`, with all its files (`.dat` and `.zdr`), names unchanged, then
@@ -10,4 +10,4 @@ in the custom maps channel, including classic zombies maps from other games.
 
 **Make a map:** the zip has `Map maker\map-maker.html`. Double-click it: it opens in your browser, works offline and sends nothing. Drop
 a Blender export (`.glb`) in it and it gives you the finished map in a zip. The page lists the names to give your objects and
-has a sample map to start from. Use models you made yourself or have the right to share.
+has a sample map to start from. Lamps can flicker, die, pulse or cut out together: name them as the page says. Use models you made yourself or have the right to share.

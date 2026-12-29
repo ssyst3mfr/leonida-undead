@@ -143,9 +143,13 @@ def stage_extra(dst):
         shutil.copy2(os.path.join(ROOT, 'assets', 'perks3d', 'perk_%s.png' % n), os.path.join(dst, 'ui'))
 
 
+MAPS_DIR = os.path.join(ROOT, 'assets', 'maps')  # cartes du mod, faites par nous (tools/backrooms)
+
+
 def check_maps(stage):
-    """Aucune carte perso dans l'archive : elles sont partagees a part, par leurs auteurs."""
-    bad = [f for _, _, fs in os.walk(stage) for f in fs if f.lower().endswith('.dat') or 'kino' in f.lower()]
+    """Seules les cartes du mod (assets/maps) partent ; les cartes perso sont partagees a part, par leurs auteurs."""
+    ours = {f for _, _, fs in os.walk(MAPS_DIR) for f in fs}
+    bad = [f for _, _, fs in os.walk(stage) for f in fs if f not in ours and (f.lower().endswith('.dat') or 'kino' in f.lower())]
     return 'carte perso dans la release : ' + ', '.join(bad) if bad else None
 
 
@@ -167,6 +171,7 @@ def main():
         with open(os.path.join(stage, VICEHOOK_DIR, f), 'wb') as h:
             h.write(data)
     shutil.copy2(os.path.join(ROOT, 'dist', 'ViceHook-LISEZMOI.txt'), os.path.join(stage, VICEHOOK_DIR, 'README-LISEZMOI.txt'))
+    shutil.copytree(MAPS_DIR, os.path.join(dst, 'ZombieMode', 'maps'))
     # dossier des cartes perso, vide : un zip ne garde pas un dossier sans fichier, d'ou le README
     os.makedirs(os.path.join(dst, 'ZombieMode', 'custom map'))
     shutil.copy2(os.path.join(ROOT, 'dist', 'custom-map-README.txt'), os.path.join(dst, 'ZombieMode', 'custom map', 'README.txt'))

@@ -40,6 +40,7 @@ FICHIERS
   mods\ZombieMode.asi      le mode zombie (charge par ViceHook)
   mods\ZombieMode.ini      les reglages
   mods\ZombieMode\         boite mystere (boite, boite3d), animations des zombies (anims), sons, zones (zones.txt)
+  mods\ZombieMode\maps\    la grande carte du mod : Backrooms / the big map of the mod
   mods\ZombieMode\custom map\  tes maps perso, vide au depart / your custom maps, empty at first
   mods\ZombieMode\ui\      images du menu et du HUD (faites par le mod, rien du jeu)
   mods\ZombieMode\outils\  vrais modeles des armes dans la boite, rendus tout seuls (voir plus bas)
@@ -52,7 +53,7 @@ VRAIS MODELES DES ARMES (automatique)
   Journal : mods\ZombieMode\outils\vrais-modeles.log. Desactiver : real_models=0 dans ZombieMode.ini.
   A la main : jeu ferme, double-clic sur mods\ZombieMode\outils\vrais-modeles.bat.
   Les images en blocs sont copiees dans boite\blocs ; une arme introuvable garde son image en blocs.
-  Les armes 3D : boite3d\undead_arme_*.zdr (environ 210 Mo avec les couleurs du Pack a Punch, undead_punch_v1_*.zdr). Elles viennent de ton jeu : ne les partage pas.
+  Les armes 3D : boite3d\undead_arme_*.zdr (environ 250 Mo avec les couleurs du Pack a Punch, undead_punch_v1_*.zdr). Elles viennent de ton jeu : ne les partage pas.
   Detail : page GitHub.
 
 TOUCHES

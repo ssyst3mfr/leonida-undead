@@ -10,6 +10,8 @@
 #include <cstring>
 #include <vector>
 
+#include "flicker.h"
+
 namespace theatre {
 
 constexpr float kX = 2500.f, kY = 700.f, kZ = 1500.f;  // origine de la scene Blender dans le monde
@@ -23,6 +25,7 @@ inline float flat(V a, V b) { return std::hypot(a.x - b.x, a.y - b.y); }
 struct Part { V at, lo, hi; };
 struct Leaf { int id, gate; V hinge, lo, hi; };  // gate : porte achetee d'un coup (un ou plusieurs battants)
 struct Lamp { float x, y, z, r, g, b, range; };
+struct Glow { uint8_t mode, level; };  // facultatif, a la fin du .dat : clignotement (flicker.h) et force (100 = normale)
 struct Spot6 { float x, y, z, heading, hx, hy; };
 struct Node { int16_t i, j; float z; int32_t ok; float d; int32_t n[8]; int16_t room, gate; };  // d : cases jusqu'au bord ; room : -1 sous un battant, gate : lequel
 struct Gun { int kind; V at; float floor, nx, ny; };  // arme accrochee au mur, et de quel cote on l'achete
@@ -36,6 +39,7 @@ public:
     std::vector<Part> parts;
     std::vector<Leaf> leaves;
     std::vector<Lamp> lamps;
+    std::vector<Glow> glows;  // un par lampe, ou aucun (cartes d'avant)
     std::vector<int32_t> exits;
     std::vector<Spot6> machines;  // boite, Pack a Punch, puis les quatre atouts
     std::vector<Node> nodes;
@@ -54,6 +58,8 @@ public:
         for (int k = 0; k < 8; ++k) ok = ok && n[k] >= 0 && n[k] < 1000000;  // portes, lampes et armes : facultatives
         ok = ok && n[0] > 0 && n[3] > 0 && n[4] >= int(kMachineCount) && n[5] > 0;
         ok = ok && read(f, parts, n[0]) && read(f, leaves, n[1]) && read(f, lamps, n[2]) && read(f, exits, n[3]) && read(f, machines, n[4]) && read(f, nodes, n[5]) && read(f, prices, n[6]) && read(f, guns, n[7]) && n[6] <= 16;
+        if (!ok || fread(magic, 1, 4, f) != 4 || memcmp(magic, "GLOW", 4) || !read(f, glows, n[2])) glows.clear();
+        for (Glow& g : glows) if (g.mode >= flicker::MODES) g.mode = flicker::STEADY;
         fclose(f);
         for (size_t k = 0; ok && k < nodes.size(); ++k) {
             const Node& a = nodes[k];

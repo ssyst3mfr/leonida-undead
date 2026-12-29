@@ -48,9 +48,31 @@ constexpr uint64_t kHosts[] = {0xE5CB976DABE2C4E9ull /* mint_desk_mail_sorting_0
                                0xB5248B4DBF798A27ull /* mint_garage_shelf_03a */,
                                0xE631A32E8950826Eull /* mint_artisan_display_04a */};
 
-// Milieu de l'arme le long du canon (metres), depuis son origine a la poignee ; ordre de kBoxModel.
-constexpr float kMidX[] = {0.008f, 0.007f, 0.045f, 0.179f, 0.084f, 0.f, 0.119f, 0.186f, 0.052f, -0.009f, 0.006f, 0.007f};
-static_assert(std::size(kMidX) == kBoxModels);
+// Armes a feu que la machine accepte : les 12 de la boite (kBox), puis celles qu'on n'achete que sur les murs des grandes
+// cartes (kWall, theatre_shop.h). skin : couleurs, index dans g_skins ; -1 = amelioree sans changer de couleur, tant que ses
+// pieces exactes dans le jeu ne sont pas connues (un autre modele depasserait de l'arme).
+// kWallSkin : memes noms que PUNCH_ONLY dans tools\box-render\arme3d.js.
+const char* const kWallSkin[] = {"mur_moreland", "mur_dw9", "mur_w10", "mur_type9"};
+constexpr int kSkins = kBoxModels + int(std::size(kWallSkin));
+struct Gun { uint32_t hash; const char* name; int skin; };
+const Gun kWallGun[] = {
+    {0xF238661Cu, "Fortune & Son Moreland 850", kBoxModels},
+    {0x42A2194Au, "Schlamm DW-9", kBoxModels + 1},
+    {0x241C85A2u, "Wortham W-10", kBoxModels + 2},
+    {0x817F229Bu, "Zhang Wu Type 9", kBoxModels + 3},
+    {0x77080F3Eu, "Wortham W-14", -1},
+    {0x01B42DD9u, "Kozlov Hind", -1},
+};
+Gun gunAt(int i) {
+    const int n = int(std::size(kBox));
+    return i < n ? Gun{kBox[i].hash, kBox[i].name, kBox[i].model} : kWallGun[i - n];
+}
+const char* skinName(int i) { return i < kBoxModels ? kBoxModel[i] : kWallSkin[i - kBoxModels]; }
+
+// Milieu de l'arme le long du canon (metres), depuis son origine a la poignee ; ordre de skinName.
+constexpr float kMidX[] = {0.008f, 0.007f, 0.045f, 0.179f, 0.084f, 0.f, 0.119f, 0.186f, 0.052f, -0.009f, 0.006f, 0.007f,
+                          0.097f, 0.025f, 0.135f, 0.042f};
+static_assert(std::size(kMidX) == kSkins);
 
 struct Skin {
     box3d::load::Swap swap;
@@ -60,7 +82,7 @@ struct Skin {
     bool manual = false;    // l'accroche ne tient pas : replace a chaque image
     int bad = 0, seen = 0;  // images de suite loin de l'arme ; images depuis l'accroche
 };
-Skin g_skins[kBoxModels];
+Skin g_skins[kSkins];
 
 struct Upgraded {
     uint32_t hash;
@@ -71,7 +93,7 @@ std::vector<Upgraded> g_up;
 enum class Step : uint8_t { Idle, Taking, Working, Giving };
 struct Job {
     Step step = Step::Idle;
-    int pick = 0;        // index dans kBox
+    int pick = 0;        // index pour gunAt
     uint64_t at = 0;     // debut du travail (arme retiree)
     int ticks = 0;
     bool sung = false, rung = false;
@@ -98,9 +120,9 @@ uint32_t inHand(const Ped& p) {
     alignas(16) uint64_t cur[2] = {};
     return vh::invoke<bool>(id::GET_CURRENT_PED_WEAPON, p, reinterpret_cast<uint64_t>(cur), 0, FALSE) ? uint32_t(cur[0]) : 0;
 }
-int gunOf(uint32_t h) {  // index dans kBox (toutes les armes a feu du mode y sont), ou -1
-    for (int i = 0; h && i < int(std::size(kBox)); ++i)
-        if (kBox[i].hash == h) return i;
+int gunOf(uint32_t h) {  // index pour gunAt, ou -1
+    for (int i = 0; h && i < int(std::size(kBox) + std::size(kWallGun)); ++i)
+        if (gunAt(i).hash == h) return i;
     return -1;
 }
 // Multiplicateur des coups du joueur, lu au moment ou le coup touche.
@@ -175,13 +197,13 @@ void takeOff(Skin& s) {  // decroche et cache
 }
 
 std::wstring skinPath(const std::wstring& dir, int i) {
-    const char* n = kBoxModel[i];
+    const char* n = skinName(i);
     return dir + L"\\undead_punch_v1_" + std::wstring(n, n + strlen(n)) + L".zdr";
 }
 int skinFiles(const std::wstring& dir) {
     int n = 0;
     std::string why;
-    for (int i = 0; i < kBoxModels; ++i) n += box3d::load::checkFile(skinPath(dir, i), &why);
+    for (int i = 0; i < kSkins; ++i) n += box3d::load::checkFile(skinPath(dir, i), &why);
     return n;
 }
 
@@ -206,7 +228,7 @@ void loadSkin(int i) {  // demandee au paiement : prete quand l'arme ressort
         ok = ok && vspawn::object(s.swap.model, at, &s.obj, &why) && exists(s.obj);
         remember();
         if (!ok) {
-            logf("pack a punch : couleurs de %s absentes (%s)", kBoxModel[i], why.c_str());
+            logf("pack a punch : couleurs de %s absentes (%s)", skinName(i), why.c_str());
             return;
         }
         vh::invoke<void>(id::SET_ENTITY_VISIBLE, s.obj, FALSE);
@@ -217,7 +239,7 @@ void loadSkin(int i) {  // demandee au paiement : prete quand l'arme ressort
         s.shown = false;
         if (run != g_run) return;  // partie finie pendant le chargement : end() vient apres et retire l'objet
         s.ready = true;
-        logf("pack a punch : couleurs de %s pretes", kBoxModel[i]);
+        logf("pack a punch : couleurs de %s pretes", skinName(i));
     });
 }
 
@@ -361,30 +383,33 @@ bool use() {
     if (!inWorld() || !boxw::alive() || range() > kUseDist) return false;
     const Ped p = me();
     int pick = -1;
-    if (check(inHand(p), &pick) != No::Ok || g_buying) { play(S_DENY); return true; }
+    const uint32_t held = inHand(p);
+    const No why = check(held, &pick);
+    if (why == No::NoGun) logf("pack a punch : arme en main %08X (groupe %08X), pas une arme a feu connue", held, held ? vh::invoke<uint32_t>(id::GET_WEAPONTYPE_GROUP, held) : 0);
+    if (why != No::Ok || g_buying) { play(S_DENY); return true; }
     g_money -= kPrice;
     g_job = Job{};
     g_job.step = Step::Taking;
     g_job.pick = pick;
     startVoice(g_sfx[S_BUY], 1.f, true, Entity{}, soundAt());
-    loadSkin(kBox[pick].model);
+    if (const int skin = gunAt(pick).skin; skin >= 0) loadSkin(skin);
     post([pick, run = g_run] {
         if (run != g_run) return;
         const Ped p = me();
-        const bool ok = exists(p) && takeWeapon(p, kBox[pick].hash);
+        const bool ok = exists(p) && takeWeapon(p, gunAt(pick).hash);
         if (run != g_run) return;
         if (!ok) {  // rien n'est perdu : l'argent revient
-            logf("pack a punch : %s pas retiree, remboursee", kBox[pick].name);
+            logf("pack a punch : %s pas retiree, remboursee", gunAt(pick).name);
             g_money += kPrice;
             g_job = Job{};
             play(S_DENY);
             return;
         }
         for (auto h = g_owned.rbegin(); h != g_owned.rend(); ++h)  // une autre arme en main pendant l'attente
-            if (*h != kBox[pick].hash && !isThrown(*h) && carried(p, *h)) { equip(p, *h); break; }
+            if (*h != gunAt(pick).hash && !isThrown(*h) && carried(p, *h)) { equip(p, *h); break; }
         g_job.at = now();
         g_job.step = Step::Working;
-        logf("pack a punch : %s dans la machine", kBox[pick].name);
+        logf("pack a punch : %s dans la machine", gunAt(pick).name);
     });
     return true;
 }
@@ -393,7 +418,7 @@ void giveBack() {
     g_job.step = Step::Giving;
     post([pick = g_job.pick, run = g_run] {
         if (run != g_run) return;
-        const BoxWeapon& w = kBox[pick];
+        const Gun w = gunAt(pick);
         const Ped p = me();
         bool ok = false;
         for (int i = 0; i < 3 && !ok; ++i) ok = exists(p) && giveWeapon(p, w.hash, true);
@@ -430,7 +455,7 @@ void follow(Skin& s, const Entity& gun, int model) {
     } else if (++s.seen > 2) {
         const float gap = dist(coords(s.obj), at);
         const bool held = vh::invoke<bool>(kIsAttachedTo, s.obj, gun);
-        if (s.seen == 10) logf("pack a punch : couleurs de %s sur l'arme, accroche %d, ecart %.3f m", kBoxModel[model], int(held), gap);
+        if (s.seen == 10) logf("pack a punch : couleurs de %s sur l'arme, accroche %d, ecart %.3f m", skinName(model), int(held), gap);
         s.bad = held && gap < 0.1f ? 0 : s.bad + 1;
         if (s.bad > 20) {
             logf("pack a punch : l'accroche ne tient pas (accroche %d, ecart %.3f m), objet replace a chaque image", int(held), gap);
@@ -449,11 +474,11 @@ void dress(const Ped& p) {
         const uint32_t h = inHand(p);
         if (isUp(h)) {
             gun = vh::invoke<Entity>(kGetWeaponEntity, p, 0);
-            if (gun.valid() && exists(gun)) want = kBox[gunOf(h)].model;
+            if (gun.valid() && exists(gun)) want = gunAt(gunOf(h)).skin;
         }
     }
-    const int machine = g_job.step == Step::Idle ? -1 : kBox[g_job.pick].model;
-    for (int i = 0; i < kBoxModels; ++i) {
+    const int machine = g_job.step == Step::Idle ? -1 : gunAt(g_job.pick).skin;
+    for (int i = 0; i < kSkins; ++i) {
         Skin& s = g_skins[i];
         if (!s.ready) continue;
         if (!exists(s.obj)) {  // effacee par le jeu : refaite
@@ -498,7 +523,7 @@ void work(uint64_t t) {
         const bool ok = startVoice(g_music, kMusicVolume, false, Entity{}, Vector3{});
         logf("pack a punch : son de la machine %s (%llu ms, %zu sons en cours)", ok ? "lance" : "PAS lance", g_music.ms, g_voices.size());
     }
-    const int model = kBox[g_job.pick].model;
+    const int model = gunAt(g_job.pick).skin;
     const float e = t > g_job.at ? float(t - g_job.at) : 0.f;
     const float h = box3d::headingRad(*spot);
     const auto slide = [&](const Object& o, float k, float mid) {  // k : 0 devant la machine, 1 dedans
@@ -506,15 +531,17 @@ void work(uint64_t t) {
         boxw::place(o, {p, {0, 0, h}});
     };
     // entree : l'arme d'origine (celle de la boite mystere, si la boite ne s'en sert pas)
-    box3d::Arm& a = box3d::g_arms[model];
-    const bool in = e < float(kInMs) && a.ready && exists(a.obj) && !boxw::rolling();
-    box3d::g_busyArm = in ? model : -1;
-    if (in) {
-        slide(a.obj, e / float(kInMs), 0.f);
-        if (!a.shown) a.shown = true, vh::invoke<void>(id::SET_ENTITY_VISIBLE, a.obj, TRUE);
-    } else if (a.shown && !boxw::rolling()) {
-        a.shown = false;
-        if (exists(a.obj)) vh::invoke<void>(id::SET_ENTITY_VISIBLE, a.obj, FALSE);
+    if (model >= 0 && model < kBoxModels) {
+        box3d::Arm& a = box3d::g_arms[model];
+        const bool in = e < float(kInMs) && a.ready && exists(a.obj) && !boxw::rolling();
+        box3d::g_busyArm = in ? model : -1;
+        if (in) {
+            slide(a.obj, e / float(kInMs), 0.f);
+            if (!a.shown) a.shown = true, vh::invoke<void>(id::SET_ENTITY_VISIBLE, a.obj, TRUE);
+        } else if (a.shown && !boxw::rolling()) {
+            a.shown = false;
+            if (exists(a.obj)) vh::invoke<void>(id::SET_ENTITY_VISIBLE, a.obj, FALSE);
+        }
     }
     // travail : elle tremble, les couleurs defilent
     const float w = e - float(kInMs);
@@ -532,8 +559,8 @@ void work(uint64_t t) {
     if (o < 0.f) return;
     if (!g_job.rung) g_job.rung = true, startVoice(g_sfx[S_BOX_WEAPON], 1.f, true, Entity{}, soundAt());
     light(-0.9f, kSlotZ + 0.3f, std::fmod(o * 0.0005f, 1.f), 3.5f, 16.f);
-    Skin& s = g_skins[model];
-    if (s.ready && exists(s.obj)) slide(s.obj, 1.f - o / (0.6f * float(kOutMs)), kMidX[model]), setShown(s, true);
+    if (model >= 0)
+        if (Skin& s = g_skins[model]; s.ready && exists(s.obj)) slide(s.obj, 1.f - o / (0.6f * float(kOutMs)), kMidX[model]), setShown(s, true);
     if (o >= float(kOutMs) && g_job.step == Step::Working && boxw::alive()) giveBack();
 }
 
@@ -579,18 +606,18 @@ void drawPrompt(const Ped& p, uint64_t t) {
     int pick = -1;
     switch (check(inHand(p), &pick)) {
     case No::Busy:
-        n.title = ui::upper(kBox[g_job.pick].name);
+        n.title = ui::upper(gunAt(g_job.pick).name);
         n.info = T("Am\xC3\xA9lioration en cours\xE2\x80\xA6", "Upgrading\xE2\x80\xA6");
         n.left = g_job.step == Step::Taking ? 0.f : std::min(1.f, float(t > g_job.at ? t - g_job.at : 0) / float(kTotalMs));
         n.bar = 0xE86FD8FFu;
         break;
     case No::NoGun: n.info = T("Prends une arme \xC3\xA0 feu en main", "Hold a gun to upgrade it"); break;
-    case No::Done: n.info = fmt(T("%s est d\xC3\xA9j\xC3\xA0 am\xC3\xA9lior\xC3\xA9" "e", "%s is already upgraded"), kBox[pick].name); break;
+    case No::Done: n.info = fmt(T("%s est d\xC3\xA9j\xC3\xA0 am\xC3\xA9lior\xC3\xA9" "e", "%s is already upgraded"), gunAt(pick).name); break;
     case No::Money:
         n.info = fmt(T("%s  \xE2\x80\xA2  il te manque %s", "%s  \xE2\x80\xA2  you are %s short"), money(kPrice).c_str(), money(kPrice - g_money).c_str());
         n.infoCol = 0xE04A4AFFu;
         break;
-    case No::Ok: n.what = fmt(T("Am\xC3\xA9liorer %s pour %s", "Upgrade %s for %s"), kBox[pick].name, money(kPrice).c_str()); break;
+    case No::Ok: n.what = fmt(T("Am\xC3\xA9liorer %s pour %s", "Upgrade %s for %s"), gunAt(pick).name, money(kPrice).c_str()); break;
     }
     box3d::drawPanel(n);
 }

@@ -116,6 +116,7 @@ fs.copyFileSync(path.join(__dirname, '..', '..', '..', 'assets', 'boite3d', 'und
 assert.strictEqual(main(args), 0, 'tout est fait');
 assert.ok(names.every(n => fs.existsSync(zdr(n)) && tag(`arme_${n}.png`)), '12 images et 12 modeles');
 assert.ok(!fs.readdirSync(b3d).some(f => f.endsWith('.tmp')), 'pas de reste');
+assert.deepStrictEqual(fs.readdirSync(b3d).filter(f => f.startsWith('undead_punch_v1_')).length, names.length + 4, 'couleurs : armes de la boite et des murs');
 const whole = fs.readFileSync(zdr('pm')), old = fs.statSync(zdr('pompe')).mtimeMs, png = fs.statSync(path.join(boite, 'arme_pm.png')).mtimeMs;
 fs.writeFileSync(zdr('pm'), whole.subarray(0, whole.length - 5));
 assert.strictEqual(main(args), 0);

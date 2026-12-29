@@ -4,7 +4,7 @@
 //     [--game <dossier du jeu>] [--w 960 --h 540]
 // Avec boite3d\undead_lid.zdr a cote, arme3d.js en fait aussi les modeles 3D qui sortent de la boite posee dans la zone
 // (boite3d\undead_arme_v1_<nom>.zdr) et ceux de la machine Pack a Punch (undead_punch_v1_<nom>.zdr). Seul ce qui manque est refait.
-// SixNG extrait les 12 modeles dans un dossier temporaire (efface a la fin), render.js --models fait les images, et seules
+// SixNG extrait les 16 modeles (les 4 derniers, PUNCH_ONLY, seulement pour la machine) dans un dossier temporaire (efface a la fin), render.js --models fait les images, et seules
 // les paires arme_<nom>.png / arme_<nom>_lum.png rendues avec un modele remplacent les images en blocs (copie dans
 // boite\blocs). Jeu introuvable, modele introuvable ou rendu rate : l'arme garde son image en blocs.
 const { execFileSync, spawnSync } = require('child_process');
@@ -144,10 +144,11 @@ function main(argv) {
     const all = list.map(w => w[0]), models = path.join(work, 'models');
     const need2d = all.filter(n => ![`arme_${n}.png`, `arme_${n}_lum.png`].every(f => tagged(path.join(boite, f))));
     const need3d = fs.existsSync(lid) ? all.filter(n => !arme3d.current(path.join(b3d, arme3d.fileName(n)))) : [];
-    const needPunch = fs.existsSync(lid) ? all.filter(n => !arme3d.current(path.join(b3d, arme3d.fileName(n, true)))) : [];
+    const colours = [...all, ...arme3d.PUNCH_ONLY.map(w => w[0])];
+    const needPunch = fs.existsSync(lid) ? colours.filter(n => !arme3d.current(path.join(b3d, arme3d.fileName(n, true)))) : [];
     fs.mkdirSync(models);
     const found = [];
-    for (const [n, s] of list) {
+    for (const [n, s] of [...list, ...arme3d.PUNCH_ONLY]) {
       if (!need2d.includes(n) && !need3d.includes(n) && !needPunch.includes(n)) continue;
       try { run('weapon', s, '-o', path.join(models, n + '.glb'), '--obj'); found.push(n); } catch (e) { console.log(`${n} : modele ${s} introuvable (${err(e)})`); }
     }
@@ -159,7 +160,7 @@ function main(argv) {
     if (r && r.status !== 0) console.log('Rendu interrompu : seules les armes deja rendues sont remplacees.');
     const done = install(path.join(work, 'out'), boite, flat), kept = need2d.filter(n => !done.includes(n));
     console.log(`Vrais modeles : ${all.length - kept.length}/${all.length}` + (kept.length ? ` ; images en blocs gardees : ${kept.join(', ')}` : ''));
-    if (fs.existsSync(lid)) console.log(`Armes 3D : ${all.length - need3d.length + ok3d.length}/${all.length}, ameliorees : ${all.length - needPunch.length + okPunch.length}/${all.length}`);
+    if (fs.existsSync(lid)) console.log(`Armes 3D : ${all.length - need3d.length + ok3d.length}/${all.length}, ameliorees : ${colours.length - needPunch.length + okPunch.length}/${colours.length}`);
     return kept.length || ok3d.length < need3d.length || okPunch.length < needPunch.length ? 1 : 0;  // 1 : le mod reessaie (3 fois au plus), sans refaire ce qui est pret
   } finally {
     fs.rmSync(work, { recursive: true, force: true });  // modeles extraits : jamais laisses dans le mod

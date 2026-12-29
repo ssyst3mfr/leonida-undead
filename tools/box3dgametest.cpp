@@ -386,6 +386,32 @@ void punchTest(const box3d::Spot& s) {
     g_carry.erase(gun), g_held = other;
     for (int i = 0; i < 6; ++i) punch::g_nextCheck = 0, punch::frame(now());
     check(!punch::isUp(gun), "punch : arme perdue, amelioration perdue");
+    // Toutes les armes a feu du mode passent dans la machine : boite, boutique, murs des grandes cartes (et leurs remplacantes)
+    std::vector<uint32_t> guns;
+    for (const BoxWeapon& w : kBox) guns.push_back(w.hash);
+    for (int k = 0; k < 9; ++k) for (uint32_t h : theatre::kWall[k].hash) if (h) guns.push_back(h);
+    for (const ShopItem& it : g_shop) if (it.kind == Kind::Weapon && it.price >= 600) guns.push_back(it.cands[0]);
+    int refused = 0, lost = 0;
+    for (uint32_t h : guns) {
+        start();
+        g_carry = {h, bat}, g_held = h, g_owned = {bat, h};
+        punch::use();
+        refused += g_money != 7000;
+        runJobs();
+        punch::g_job.at -= punch::kTotalMs + 50;
+        punch::frame(now()), punch::frame(now());
+        g_carry.insert(h);
+        runJobs();
+        punch::frame(now());
+        lost += !punch::isUp(h) || g_held != h || punch::damage() != 2.f;
+    }
+    check(guns.size() > 30 && !refused, "punch : aucune arme a feu du mode refusee");
+    check(!lost, "punch : toutes rendues en main, ameliorees");
+    for (uint32_t h : {theatre::kWall[9].hash[0], theatre::kWall[10].hash[0], 0xED6E6008u}) {
+        start();
+        g_held = h, g_carry.insert(h);
+        check(punch::use() && g_money == 12000, "punch : couteau, grenade, machette : refuses");
+    }
     // retrait impossible : remboursee
     start();
     g_canRemove = false;
@@ -836,8 +862,26 @@ void customTest() {
     g_zones.push_back(gone);
     startMode(int(g_zones.size()) - 1);
     check(g_phase == ::Phase::Off && g_jobs.empty(), "cartes perso : enlevee, la partie ne se lance pas");
-    // Pour la suite des tests
+    // Carte livree avec le mod (dossier « maps ») : page CARTE, difficile ; la meme dans « custom map » n'est pas montree deux fois
     fs::remove(bad);
+    const fs::path mine = fs::path(ownDir()) / L"Backrooms";
+    for (const fs::path& d : {mine, perso}) {
+        fs::create_directories(d);
+        std::ofstream(d / L"undead_map_essai.dat", std::ios::binary) << good;
+        for (size_t k = 0; k < p.parts.size(); ++k) std::ofstream(d / (L"undead_map_essai" + partFile(int(k)))) << "x";
+        for (const Leaf& l : p.leaves) std::ofstream(d / (L"undead_map_essai" + leafFile(l.id))) << "x";
+    }
+    g_zones.clear(), sky::addZone();
+    const int own = find(map);
+    check(own >= 0 && g_zones.size() == base + 1 && g_zones[size_t(own)].name == "Backrooms" && g_zones[size_t(own)].ours && !strcmp(diffName(g_zones[size_t(own)].diff), T("DIFFICILE", "HARD")), "carte du mod : trouvee, difficile, une seule fois");
+    check(mapsOn(P_MAP).size() == base + 1 && mapsOn(P_CUSTOM).empty() && !line(T("CARTE PERSO", "CUSTOM MAP")), "carte du mod : page CARTE, pas CARTE PERSO");
+    coop::g_map = own, g_zone = own;
+    check(shopClosed() && prepare(g_zones[size_t(own)]) && g_stem.find(L"\\maps\\Backrooms") != std::wstring::npos, "carte du mod : jouable, pas de boutique");
+    g_page = P_MAP;
+    check(rows()[size_t(base)].label == "Backrooms" && rows()[size_t(base)].enabled, "carte du mod : ligne au menu");
+    g_page = 0, g_zone = -1, g_big = false;
+    fs::remove_all(ownDir());
+    // Pour la suite des tests
     fs::create_directories(perso);
     std::ofstream(perso / L"undead_map_essai.dat", std::ios::binary) << good;
     for (size_t k = 0; k < p.parts.size(); ++k) touch(partFile(int(k)));
@@ -845,6 +889,24 @@ void customTest() {
     g_found.clear(), g_zones = keep, coop::g_map = picked, g_loaded = 0;
 }
 
+void flickerTest() {  // neons malades : chaque mode fait ce que son nom dit, sur dix minutes
+    using namespace flicker;
+    double sum[MODES] = {};
+    int black[MODES] = {}, bright[MODES] = {}, n = 0, apart = 0, wide = 0;
+    for (uint64_t t = 0; t < 600000; t += 33, ++n)
+        for (int m = 0; m < MODES; ++m) {
+            const float v = level(uint8_t(m), 7, t);
+            wide += !(v >= 0.f && v <= 1.01f);
+            sum[m] += v, black[m] += v < 0.1f, bright[m] += v > 0.7f;
+            if (m == SURGE) apart += v == 0.f && level(SURGE, 90, t) > 0.9f;
+        }
+    const auto part = [&](int x) { return double(x) / n; };
+    check(!wide && sum[STEADY] == n, "neons : force entre 0 et 1, une lampe normale ne bouge pas");
+    check(part(bright[FLICKER]) > 0.7 && part(black[FLICKER]) > 0.02 && part(black[FLICKER]) < 0.2, "neons : FLICKER est surtout allume, avec des crises");
+    check(part(black[DYING]) > 0.6 && part(bright[DYING]) > 0.03, "neons : DYING est surtout eteint, avec des eclats");
+    check(!black[PULSE] && bright[PULSE] > 0, "neons : PULSE respire sans s'eteindre");
+    check(part(black[SURGE]) > 0.05 && part(black[SURGE]) < 0.2 && part(apart) < 0.05, "neons : SURGE coupe tout le groupe ensemble, par moments");
+}
 void theatreTest() {
     using namespace theatre;
     const auto keep = g_zones;
@@ -1503,7 +1565,7 @@ int main(int argc, char** argv) {
     const int part = argc > 1 ? atoi(argv[1]) : 0;
     if (part == 0 || part == 3) animsTest();
     if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), skyTest(), coopTest(s);
-    if (part == 0 || part == 2) customTest(), theatreTest(), doorsCoopTest(), loadingTest();
+    if (part == 0 || part == 2) flickerTest(), customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);
     return g_fail != 0;
 }

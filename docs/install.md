@@ -41,6 +41,7 @@ vodka\
       ├─ boite\      (weapon images, used until the 3D weapons are ready)
       ├─ boite3d\    (3D models: mystery box, machines, test room)
       ├─ custom map\ (the maps you add)
+      ├─ maps\       (the big map of the mod: Backrooms)
       ├─ sons\       (sounds)
       ├─ ui\         (menu and HUD images)
       └─ zones.txt

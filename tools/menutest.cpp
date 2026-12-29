@@ -423,6 +423,16 @@ int wmain(int argc, wchar_t** argv) {
     shot(out + L"\\24-custom-chosen.png");
     go(P_CUSTOM);
     shot(out + L"\\25-custom-maps.png");
+    // La grande carte du mod : dans la page CARTE, en rouge « difficile », sans rayon
+    g_zones.push_back({"Backrooms", {}, 0.f, 115.f, 2, 5678, true});
+    for (int fr = 0; fr < 2; fr++) {
+        g_en = !fr;
+        go(P_MAP);
+        g_sel = 4;
+        shot(out + (fr ? L"\\26-backrooms-fr.png" : L"\\26-backrooms.png"));
+    }
+    g_en = true;
+    g_zones.pop_back();
     g_zones.pop_back(), coop::setMap(3), g_en = false;
     g_menuOpen = false;
     g_zone = 3;

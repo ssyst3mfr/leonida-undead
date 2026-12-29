@@ -19,14 +19,14 @@ If it still cannot find it, a window asks you to pick the folder, and it is reme
 `powershell -ExecutionPolicy Bypass -File mods\ZombieMode\outils\vrais-modeles.ps1 -Game "D:\your game folder"`
 (the folder that contains `data.rpf`). It downloads, once, into `%LOCALAPPDATA%\LeonidaUndead\outils` (nothing is
 installed in Windows, and the SHA-256 of each download is checked):
-- the [SixNG](https://github.com/holdmysocks/SixNG) extractor v0.49.0 (GPL-3.0, 28 MB), which reads the 12 weapon
+- the [SixNG](https://github.com/holdmysocks/SixNG) extractor v0.49.0 (GPL-3.0, 28 MB), which reads the 16 weapon
   models from your game into a temporary folder that is deleted at the end;
 - a portable [Node.js](https://nodejs.org) v26.15.0 (41 MB), only if `node` is not installed already.
 
 The new images replace `arme_<name>.png` / `arme_<name>_lum.png` in `mods\ZombieMode\boite\`, and the original block
 images are copied into `boite\blocs\`. If the game, a model or the render fails, the weapon keeps its block image.
 After a mod update (which brings the block images back), the mod renders them again by itself. To undo, copy `boite\blocs\*` back into
-`boite\`. The 3D weapons are the 12 `undead_arme_*.zdr` files in `boite3d\` (about 110 MB), and their upgraded colours the 12 `undead_punch_v1_*.zdr` (about 100 MB); a weapon that has none keeps its image.
+`boite\`. The 3D weapons are the 12 `undead_arme_*.zdr` files in `boite3d\` (about 110 MB), and their upgraded colours the 16 `undead_punch_v1_*.zdr` (about 140 MB, wall weapons included); a weapon that has none keeps its image.
 These images and models come from the game: keep them for yourself, do not share them.
 
 ## What the mod runs on your PC (transparency)

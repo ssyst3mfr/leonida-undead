@@ -516,7 +516,7 @@ void frame(uint64_t t) {
     static const std::vector<P2> all = lamps();
     // Toutes, a chaque image : le jeu en accepte 384 et trie lui-meme celles qu'on voit. N'en garder que les plus proches
     // eteignait le fond des couloirs quand on s'eloignait.
-    if (theatre::g_big) theatre::lights(kLight[g_light]), theatre::doors(t);
+    if (theatre::g_big) theatre::lights(kLight[g_light], t), theatre::doors(t);
     else for (const P2& l : all)
         vh::invoke<void>(box3d::kDrawLightWithRange, Vector3{l.x, l.y, kFloor + kHigh - 0.6f}, 255, 248, 235, 9.f, kLight[g_light]);
     if (running()) wind::hold(t);

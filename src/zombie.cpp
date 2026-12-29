@@ -320,7 +320,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.2.1";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.3.0";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
@@ -1409,8 +1409,9 @@ struct Zone {
     std::string name;
     Vector3 pos;
     float heading = 0.f, radius = 150.f;
-    int diff = 0;  // 0 facile, 1 moyen : les zombies apparaissent plus pres (rules::spawnRange)
+    int diff = 0;  // 0 facile, 1 moyen : les zombies apparaissent plus pres (rules::spawnRange) ; 2 difficile : grande carte du mod
     uint32_t map = 0;  // carte perso (dossier « custom map », theatre.h) : empreinte de son .dat ; 0 = zone normale
+    bool ours = false;  // grande carte livree avec le mod (dossier « maps ») : dans la liste CARTE, pas dans CARTE PERSO
 };
 std::vector<Zone> g_zones;
 constexpr const char* kZonesHelp = "# Zombie mode zones, one per line:   Name | x, y, z, heading | radius in metres | difficulty (easy or medium)\n";
@@ -1421,8 +1422,8 @@ std::string zoneName(const std::string& n) {
     const size_t s = n.find(" / ");
     return s == std::string::npos ? n : g_en ? n.substr(0, s) : n.substr(s + 3);
 }
-const char* diffName(int d) { return d > 0 ? T("MOYEN", "MEDIUM") : T("FACILE", "EASY"); }
-uint32_t diffColor(int d) { return d > 0 ? 0xE8A03CFFu : 0x8FD18FFFu; }
+const char* diffName(int d) { return d > 1 ? T("DIFFICILE", "HARD") : d > 0 ? T("MOYEN", "MEDIUM") : T("FACILE", "EASY"); }
+uint32_t diffColor(int d) { return d > 1 ? 0xE04A4AFFu : d > 0 ? 0xE8A03CFFu : 0x8FD18FFFu; }
 int g_zone = -1;  // zone de la partie en cours
 namespace sky {  // carte construite par le mod, dans le ciel : skymap.h
 bool is(const Zone& z);
@@ -1445,6 +1446,7 @@ std::vector<Vector3> views();  // places d'ou regarder la carte pendant le charg
 namespace theatre {  // portes a acheter, armes murales : theatre_shop.h
 void shopReset();
 void scan();
+int find(uint32_t map);
 int find(uint32_t map);
 bool prepare(const Zone& z);
 std::vector<std::string> broken();
@@ -3524,7 +3526,7 @@ int priceOf(const ShopItem& it) {
 
 std::string money(int v);
 
-// Carte perso : les armes s'achetent aux murs, pas de boutique dans le menu.
+// Grande carte : les armes s'achetent aux murs, pas de boutique dans le menu.
 bool shopClosed() { return g_zone >= 0 && g_zone < int(g_zones.size()) && g_zones[size_t(g_zone)].map != 0; }
 
 void buy(ShopItem& it) {
@@ -3830,11 +3832,16 @@ void go(int page) {
     g_scroll = 0;
 }
 
+bool isCustom(const Zone& z) { return z.map && !z.ours; }
 // Zones de cette page, par numero : les cartes du mod, ou celles du dossier « custom map ».
 std::vector<int> mapsOn(int page) {
     std::vector<int> r;
-    for (size_t i = 0; i < g_zones.size(); ++i) if ((g_zones[i].map != 0) == (page == P_CUSTOM)) r.push_back(int(i));
+    for (size_t i = 0; i < g_zones.size(); ++i) if (isCustom(g_zones[i]) == (page == P_CUSTOM)) r.push_back(int(i));
     return r;
+}
+bool isCustom(uint32_t map) {  // carte d'un hote : perso, sauf si c'est une de celles du mod
+    const int i = theatre::find(map);
+    return map && (i < 0 || isCustom(g_zones[size_t(i)]));
 }
 
 std::vector<Row> rows() {
@@ -3850,7 +3857,7 @@ std::vector<Row> rows() {
                                   : T("En solo sur la carte choisie. Charge et tire, c'est parti.", "Solo on the chosen map. Lock & load, it's time to play.")});
             std::string map = guest ? (coop::g_mapName.empty() ? std::string("\xE2\x80\x94") : zoneName(coop::g_mapName))
                                     : (zones ? zoneName(g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))].name) : std::string(T("aucune", "none")));
-            const bool custom = guest ? coop::g_mapHash != 0 : zones && g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))].map != 0;
+            const bool custom = guest ? isCustom(coop::g_mapHash) : zones && isCustom(g_zones[size_t(std::clamp(coop::g_map, 0, int(g_zones.size()) - 1))]);
             r.push_back({T("CARTE", "MAP"), custom ? std::string("\xE2\x80\x94") : map, !guest && zones, [] { go(P_MAP); }, nullptr,
                          guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
                                : T("Choisis o\xC3\xB9 vous allez survivre (zones.txt).", "Choose where you will survive (zones.txt).")});
@@ -3871,7 +3878,7 @@ std::vector<Row> rows() {
         } else {
             if (shopClosed())
                 r.push_back({T("BOUTIQUE", "SHOP"), "\xE2\x80\x94", false, nullptr, nullptr,
-                             T("Pas de boutique sur une carte perso : ach\xC3\xA8te les armes aux murs.", "No shop on a custom map: buy the weapons on the walls.")});
+                             T("Pas de boutique sur cette carte : ach\xC3\xA8te les armes aux murs.", "No shop on this map: buy the weapons on the walls.")});
             else r.push_back({T("BOUTIQUE", "SHOP"), "", true, [] { go(P_SHOP); }, nullptr, T("Armes, munitions, soins.", "Weapons, ammo, healing.")});
             if (playing()) {
                 if (boxw::inWorld())  // la boite est dans la zone : la ligne ne fait qu'informer
@@ -3971,11 +3978,12 @@ std::vector<Row> rows() {
         r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
     } else if (g_page == P_MAP) {
         for (const int i : mapsOn(P_MAP))
-            r.push_back({zoneName(g_zones[i].name), fmt("%s  \xC2\xB7  %.0f m", diffName(g_zones[i].diff), g_zones[i].radius), !running() && !guest, [i] {
+            r.push_back({zoneName(g_zones[i].name), g_zones[i].map ? std::string(diffName(g_zones[i].diff)) : fmt("%s  \xC2\xB7  %.0f m", diffName(g_zones[i].diff), g_zones[i].radius), !running() && !guest, [i] {
                              coop::setMap(int(i));
                              go(P_MAIN);
                          }, nullptr,
-                         g_zones[i].diff > 0 ? T("Moyen : les zombies apparaissent plus pr\xC3\xA8s de toi.", "Medium: zombies spawn closer to you.")
+                         g_zones[i].map ? T("Difficile : portes \xC3\xA0 acheter, armes aux murs, Pack a Punch. Pas de boutique.", "Hard: doors to buy, weapons on the walls, Pack a Punch. No shop.")
+                         : g_zones[i].diff > 0 ? T("Moyen : les zombies apparaissent plus pr\xC3\xA8s de toi.", "Medium: zombies spawn closer to you.")
                                              : T("Facile : les zombies arrivent de plus loin.", "Easy: zombies come from further away.")});
         if (g_zones.empty()) r.push_back({T("Aucune zone (zones.txt)", "No zones (zones.txt)"), "", false, nullptr});
         r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
@@ -4453,7 +4461,7 @@ void drawMenu() {
             if (diff >= 0 && !mapName.empty())
                 text(diffName(diff), cx + cw - 0.012f, cy + 0.011f, 0.016f, withAlpha(diffColor(diff), open), 2, F_SBCOND, 0.2f);
             text(mapName.empty() ? "\xE2\x80\x94" : upper(mapName), cx + 0.012f, cy + ch - 0.07f, 0.042f, withAlpha(kBone, open), 0, F_SBCOND, 0.03f, true);
-            if (rad > 0.f)
+            if (rad > 0.f && (guest ? coop::g_mapHash == 0 : g_zones[size_t(zi)].map == 0))
                 text(fmt(T("LEONIDA  \xC2\xB7  RAYON %.0f M", "LEONIDA  \xC2\xB7  %.0f M RADIUS"), rad) + ((guest ? coop::g_mapDark : C.blackout) ? "  \xC2\xB7  BLACKOUT" : ""),
                      cx + 0.012f, cy + ch - 0.024f, 0.014f,
                      withAlpha(0xC9BFAEFFu, open), 0, F_RCOND, 0.2f);
@@ -6211,7 +6219,7 @@ void start() {
         real += hasModelTag(base + L".png") && hasModelTag(base + L"_lum.png");
     }
     const int real3d = box3d::armFiles(g_dir + L"\\ZombieMode\\boite3d"), skins = punch::skinFiles(g_dir + L"\\ZombieMode\\boite3d");
-    if (real == kBoxModels && real3d == kBoxModels && skins == kBoxModels) {
+    if (real == kBoxModels && real3d == kBoxModels && skins == punch::kSkins) {
         logf("vrais modeles : les %d armes de la boite sont deja les vraies, en image et en 3D", real);
         return;
     }
@@ -6242,7 +6250,7 @@ void start() {
     CloseHandle(pi.hThread);
     g_renderProcess.store(pi.hProcess);
     logf("vrais modeles : %d/%d images, %d/%d armes 3D, %d/%d armes ameliorees ; le reste se fait en arriere-plan ("
-         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels, real3d, kBoxModels, skins, kBoxModels);
+         "journal : ZombieMode\\outils\\vrais-modeles.log)", real, kBoxModels, real3d, kBoxModels, skins, punch::kSkins);
 }
 
 }  // namespace realmodels

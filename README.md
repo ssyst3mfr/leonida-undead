@@ -57,7 +57,12 @@ Turn on **Blackout** and every street light, sign and window dies. Only the moon
 
 ## Pick your ground
 
-**Prison**, **Junkyard**, **Port Area** and **Zoo** are included. You can also [add maps made by the community, or build your own](docs/custom-maps.md) in Blender.
+**Prison**, **Junkyard**, **Port Area** and **Zoo** are included, and since v2.3.0 the **Backrooms**: a big, hard map of our own, with doors to
+buy, weapons drawn in chalk on the walls and lights that fail.
+
+<img src="docs/images/backrooms.jpg" alt="An endless yellow corridor under neon lights, something is running towards you (picture made in Blender)" width="100%">
+
+You can also [add maps made by the community, or build your own](docs/custom-maps.md) in Blender.
 
 In [co-op](docs/coop.md), send your invite code and your friends join: your PCs talk directly to each other, with no server and no account.
 

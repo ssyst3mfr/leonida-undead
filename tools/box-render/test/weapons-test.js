@@ -26,6 +26,11 @@ const EXPECTED = [
 assert.deepStrictEqual(box.map(([w, k]) => [w, models[k], wlist[k][1]]), EXPECTED, 'arme tiree -> image -> modele SixNG');
 for (const [name, sixng] of wlist) assert.match(sixng || '', /^w_[a-z]+_[a-z]+_\d\d$/, `modele SixNG de ${name}`);
 
+// couleurs des armes murales : memes noms dans punch.h et arme3d.js
+const punch = fs.readFileSync(path.join(root, 'src', 'punch.h'), 'utf8');
+const wall = [.../kWallSkin\[\] = \{([^}]*)\}/.exec(punch)[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+assert.deepStrictEqual(require('../arme3d.js').PUNCH_ONLY.map(w => w[0]), wall, 'PUNCH_ONLY (arme3d.js) et kWallSkin (punch.h)');
+
 const dir = process.argv[2];
 if (dir) for (const [name, sixng] of wlist) {  // les OBJ exportes sont bien ceux des armes attendues
   const f = path.join(dir, name + '.obj');

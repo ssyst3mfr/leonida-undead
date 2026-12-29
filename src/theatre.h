@@ -136,12 +136,14 @@ struct Found {
     std::vector<std::wstring> files;
     bool good = false;            // .dat lisible
     size_t missing = 0;
+    bool ours = false;            // livree avec le mod : dossier « maps »
 };
 std::vector<Found> g_found;
 uint32_t g_loaded = 0;            // carte lue dans g_plan
 std::wstring g_stem;
 
 std::wstring customDir() { return g_dir + L"\\ZombieMode\\custom map"; }
+std::wstring ownDir() { return g_dir + L"\\ZombieMode\\maps"; }  // cartes du mod, remplacees a chaque mise a jour
 std::string utf8(const std::wstring& w) {
     std::string s(size_t(std::max(0, WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr))), 0);
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), s.data(), int(s.size()), nullptr, nullptr);
@@ -209,6 +211,8 @@ void scan() {
         }
     }
     std::vector<Found> all;
+    look(ownDir(), L"", 1, all);  // d'abord celles du mod : la meme, aussi dans « custom map », n'est montree qu'une fois
+    for (Found& f : all) f.ours = true;
     look(dir, L"", 2, all);
     std::vector<Zone> zones;
     for (const Zone& z : g_zones) if (!z.map) zones.push_back(z);
@@ -229,6 +233,8 @@ void scan() {
         z.pos = out(f.start);
         z.radius = kRadius;
         z.map = f.hash;
+        z.ours = f.ours;
+        if (f.ours) z.diff = 2;
         zones.push_back(z);
         if (!known) logf("cartes : %s (%08X), %zu fichiers", f.name.c_str(), f.hash, f.files.size());
     }
@@ -506,9 +512,14 @@ void doors(uint64_t t) {
         vh::invoke<void>(id::SET_ENTITY_COLLISION, g_leaves[k], solid ? TRUE : FALSE, TRUE, FALSE);
     }
 }
-void lights(float power) {
-    for (const Lamp& l : g_plan.lamps)
-        vh::invoke<void>(box3d::kDrawLightWithRange, Vector3{l.x + kX, l.y + kY, l.z + kZ}, int(l.r), int(l.g), int(l.b), l.range, power * l.range / 9.f);
+void lights(float power, uint64_t t) {
+    for (size_t k = 0; k < g_plan.lamps.size(); ++k) {
+        const Lamp& l = g_plan.lamps[k];
+        float force = power * l.range / 9.f;
+        if (k < g_plan.glows.size()) force *= flicker::level(g_plan.glows[k].mode, uint32_t(k), t) * float(g_plan.glows[k].level) / 100.f;
+        if (force < 0.01f) continue;
+        vh::invoke<void>(box3d::kDrawLightWithRange, Vector3{l.x + kX, l.y + kY, l.z + kZ}, int(l.r), int(l.g), int(l.b), l.range, force);
+    }
 }
 void watch(Vector3 c) {  // retient ou le joueur tient debout, pour l'y remettre s'il tombe
     const V f = feet(c);

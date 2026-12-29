@@ -43,6 +43,7 @@ vodka\
       ├─ boite\      (images des armes, en attendant les armes 3D)
       ├─ boite3d\    (modèles 3D : boîte mystère, machines, salle de test)
       ├─ custom map\ (les maps que tu ajoutes)
+      ├─ maps\       (la grande carte du mod : Backrooms)
       ├─ sons\       (sons)
       ├─ ui\         (images du menu et du HUD)
       └─ zones.txt

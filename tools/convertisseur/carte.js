@@ -50,7 +50,7 @@ const CARTE = (() => {
       const [i, up, door] = stack.pop(), n = all[i]; if (!n || seen.has(i)) continue; seen.add(i);
       const m = up ? mul(up, local(n)) : local(n), name = n.name || '', d = door || (/^DOOR[ _-]*\d+/i.test(name) ? { name, m } : null);
       if (n.mesh !== undefined) out.meshes.push({ name, mesh: n.mesh, m, door: d });
-      else if (n.extensions && n.extensions.KHR_lights_punctual) out.lights.push({ name, m, ...defs[n.extensions.KHR_lights_punctual.light] });
+      else if (n.extensions && n.extensions.KHR_lights_punctual) out.lights.push({ ...defs[n.extensions.KHR_lights_punctual.light], name, m });
       else out.marks.push({ name, at: place(m), front: front(m) });
       for (const c of n.children || []) stack.push([c, m, d]);
     }
@@ -207,7 +207,10 @@ const CARTE = (() => {
     const L = []; for (const l of sc.lights) {
       if (l.type === 'directional') { log('sun', l.name); continue; }
       const p = place(l.m), c = l.color || [1, 1, 1], m = Math.max(...c) || 1, watts = (l.intensity ?? 5000) / 54.35;  // Blender ecrit des candelas
-      L.push([p[0] + shift[0], p[1] + shift[1], p[2] + shift[2], ...c.map(x => 255 * (.35 + .65 * x / m)), Math.min(22, Math.max(6, l.range > 0 && l.range < 60 ? l.range : 5 + .4 * Math.sqrt(watts)))]);
+      const own = l.range > 0 && l.range < 60, at = [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]], mode = 1 + ['FLICKER', 'DYING', 'PULSE', 'SURGE'].findIndex(x => l.name.toUpperCase().includes(x));
+      // « Custom Distance » coche dans Blender : portee, force (100 W = normale) et couleur suivies exactement
+      const row = own ? [...at, ...c.map(x => 255 * (x / m <= .0031308 ? 12.92 * x / m : 1.055 * (x / m) ** (1 / 2.4) - .055)), Math.min(22, Math.max(1.5, l.range))] : [...at, ...c.map(x => 255 * (.35 + .65 * x / m)), Math.min(22, Math.max(6, 5 + .4 * Math.sqrt(watts)))];
+      row.glow = [mode, own ? Math.min(250, Math.max(1, Math.round(watts))) : 100]; L.push(row);
     }
     if (L.length > MOST_LAMPS) { log('lampsMany', L.length); L.length = MOST_LAMPS; }
     const own = L.length, K = []; for (let k = 0; k < n.N; k++) if (on[k]) K.push(k); const lit = new Uint8Array(n.N);
@@ -345,11 +348,11 @@ const CARTE = (() => {
 
     // le .dat : ce que lit Plan::load
     const keep = new Int32Array(n.N).fill(-1); let nn = 0; for (let k = 0; k < n.N; k++) if (P[k]) keep[k] = nn++;
-    const len = 4 + 32 + 16 + info.length * 36 + leaves.length * 44 + lights.list.length * 28 + exits.length * 4 + 6 * 24 + nn * 52 + G.length * 4 + guns.length * 28, d = new DataView(new ArrayBuffer(len)); let o = 4; const i32 = x => { d.setInt32(o, x, true); o += 4; }, f32 = x => { d.setFloat32(o, x, true); o += 4; }, i16 = x => { d.setInt16(o, x, true); o += 2; };
+    const glow = lights.list.some(l => l.glow && (l.glow[0] || l.glow[1] !== 100)), len = 4 + 32 + 16 + info.length * 36 + leaves.length * 44 + lights.list.length * 28 + exits.length * 4 + 6 * 24 + nn * 52 + G.length * 4 + guns.length * 28 + (glow ? 4 + 2 * lights.list.length : 0), d = new DataView(new ArrayBuffer(len)); let o = 4; const i32 = x => { d.setInt32(o, x, true); o += 4; }, f32 = x => { d.setFloat32(o, x, true); o += 4; }, i16 = x => { d.setInt16(o, x, true); o += 2; };
     [85, 75, 78, 50].forEach((x, i) => d.setUint8(i, x)); [info.length, leaves.length, lights.list.length, exits.length, 6, nn, G.length, guns.length].forEach(i32); [...S0, 0].forEach(f32); dat.forEach(r => r.forEach(f32));
     for (const l of leaves) { i32(l.id); i32(l.gate.id); [...l.h, ...l.b[0], ...l.b[1]].forEach(f32); } lights.list.forEach(l => l.forEach(f32)); exits.forEach(k => i32(keep[k])); for (const m of plan) { let a = m.a * 180 / Math.PI % 360; if (a < 0) a += 360; [...m.at, a, m.hx, m.hy].forEach(f32); }
     for (let k = 0; k < n.N; k++) if (P[k]) { i16(n.i[k]); i16(n.j[k]); f32(n.z[k]); i32(on[k]); f32(n.d[k]); for (let e = 0; e < 8; e++) { const m = n.L[k * 8 + e]; i32(m >= 0 ? keep[m] : -1); } i16(rooms.r[k]); i16(door[k]); }
-    G.forEach(x => i32(x.price)); for (const x of guns) { i32(x.kind); [...x.p, x.z, x.nx, x.ny].forEach(f32); } if (o !== len) throw new Error('dat ' + o + ' ' + len); await emit(stem + '.dat', new Uint8Array(d.buffer)); bytes += len;
+    G.forEach(x => i32(x.price)); for (const x of guns) { i32(x.kind); [...x.p, x.z, x.nx, x.ny].forEach(f32); } if (glow) { [71, 76, 79, 87].forEach(x => d.setUint8(o++, x)); for (const l of lights.list) for (const x of l.glow || [0, 100]) d.setUint8(o++, x); } if (o !== len) throw new Error('dat ' + o + ' ' + len); await emit(stem + '.dat', new Uint8Array(d.buffer)); bytes += len;
     const small = rooms.size.map((s, i) => [s, i]).filter(x => x[0] > 60);
     return { bytes, triangles: T.n, pieces: info.length, leaves: leaves.length, gates: G.length, rooms: small.length, exits: exits.length, lamps: lights.list.length, guns: guns.length, area: Math.round(isle.size[I] / 16), nodes: nn,
       view: { i: n.i, j: n.j, z: n.z, room: rooms.r, door, on, start: S0, exits: exits.map(k => posOf(n, k)), machines: plan.map(m => ({ name: m.name, at: m.at, a: m.a, hx: m.hx, hy: m.hy })), guns, doors: G.map(x => ({ num: x.num, price: x.price, at: x.leaves.map(l => [l.lo, l.hi]) })) } };

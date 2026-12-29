@@ -572,6 +572,10 @@ function convert(weapon, dir, tp, punch = false) {
   return build((punch ? 'undead_punch_' : 'undead_arme_') + weapon, tp, pieces, mats, textures);
 }
 
+// Armes qu'on n'achete que sur les murs : seulement les couleurs de la machine, pas de place dans la boite mystere.
+// Memes noms que kWallSkin dans src\punch.h (verifie par test\weapons-test.js).
+const PUNCH_ONLY = [['mur_moreland', 'w_sg_fortune_01'], ['mur_dw9', 'w_smg_schlamm_01'], ['mur_w10', 'w_smg_wortham_01'], ['mur_type9', 'w_smg_zhangwu_01']];
+
 // v1 : version du format. La changer ici ET dans src\box3d_arms.h fait refaire les fichiers.
 const fileName = (w, punch = false) => `undead_${punch ? 'punch' : 'arme'}_v1_${w}.zdr`;
 // Vrai si le fichier est entier.
@@ -601,4 +605,4 @@ if (require.main === module) {
   fs.mkdirSync(out, { recursive: true });
   process.exitCode = make(ws, dir, template, out, punch === 'punch').length === ws.length ? 0 : 1;
 }
-module.exports = { punchColor, paint, inflate, make, current, fileName, joaat, murmur64, bc7, tile, readTemplate, build, encode, shrink, readPng };
+module.exports = { PUNCH_ONLY, punchColor, paint, inflate, make, current, fileName, joaat, murmur64, bc7, tile, readTemplate, build, encode, shrink, readPng };
