@@ -320,7 +320,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.2.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.2.1";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
