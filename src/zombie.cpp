@@ -3412,7 +3412,8 @@ void finishStart(uint64_t startedAt) {  // worker
         g_popups.clear();
         dmg::g_nums.clear();
         g_overAt = g_endFxAt = g_roundFxAt = 0;
-        notify(T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
+        notify(g_zones[size_t(g_zone)].map ? T("Survis le plus longtemps possible. Les armes sont aux murs.", "Survive as long as you can. The weapons are on the walls.")
+                                           : T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
         if (coop::hostGame()) coop::phaseChanged();
         if (coop::guestGame()) coop::prepared();
         logf("debut de la partie, %.1f s apres le lancement", double(now() - startedAt) / 1000.0);
@@ -3523,7 +3524,11 @@ int priceOf(const ShopItem& it) {
 
 std::string money(int v);
 
+// Carte perso : les armes s'achetent aux murs, pas de boutique dans le menu.
+bool shopClosed() { return g_zone >= 0 && g_zone < int(g_zones.size()) && g_zones[size_t(g_zone)].map != 0; }
+
 void buy(ShopItem& it) {
+    if (shopClosed()) return;
     if (!playing()) { notify(T("Lance d'abord le mode zombie pour acheter.", "Start zombie mode first to buy.")); return; }
     if (g_buying) return;
     if (it.kind == Kind::MaxHp && g_hpUpgrades >= 3) { notify(T("Sant\xC3\xA9 max d\xC3\xA9j\xC3\xA0 au plus haut.", "Max health already at its highest.")); return; }
@@ -3834,6 +3839,7 @@ std::vector<int> mapsOn(int page) {
 
 std::vector<Row> rows() {
     std::vector<Row> r;
+    if (g_page == P_SHOP && shopClosed()) go(P_MAIN);  // page restee ouverte d'une partie precedente
     const bool guest = coop::isGuest(), host = coop::isHost();
     if (g_page == P_MAIN) {
         if (!running()) {
@@ -3863,7 +3869,10 @@ std::vector<Row> rows() {
                          : guest ? T("Quitter le lobby.", "Leave the lobby.")
                                  : T("Cr\xC3\xA9" "er une partie pour tes amis ou en rejoindre une.", "Create a game for your friends or join one.")});
         } else {
-            r.push_back({T("BOUTIQUE", "SHOP"), "", true, [] { go(P_SHOP); }, nullptr, T("Armes, munitions, soins.", "Weapons, ammo, healing.")});
+            if (shopClosed())
+                r.push_back({T("BOUTIQUE", "SHOP"), "\xE2\x80\x94", false, nullptr, nullptr,
+                             T("Pas de boutique sur une carte perso : ach\xC3\xA8te les armes aux murs.", "No shop on a custom map: buy the weapons on the walls.")});
+            else r.push_back({T("BOUTIQUE", "SHOP"), "", true, [] { go(P_SHOP); }, nullptr, T("Armes, munitions, soins.", "Weapons, ammo, healing.")});
             if (playing()) {
                 if (boxw::inWorld())  // la boite est dans la zone : la ligne ne fait qu'informer
                     r.push_back({T("BO\xC3\x8ETE MYST\xC3\x88RE", "MYSTERY BOX"),

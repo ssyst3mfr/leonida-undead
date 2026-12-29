@@ -1039,6 +1039,23 @@ void theatreTest() {
     {
         g_phase = ::Phase::Wave, g_loading = false;
         check(here(), "theatre : boutique ouverte");
+        {   // pas de boutique dans le menu sur une carte perso ; toujours la sur une carte du mod
+            const int zoneWas = g_zone, moneyWas = g_money, pageWas = g_page;
+            const size_t jobs = g_jobs.size();
+            const auto shopRow = [] { g_page = P_MAIN; for (const Row& r : rows()) if (r.label == T("BOUTIQUE", "SHOP")) return r.enabled && r.act ? 1 : 0; return -1; };
+            g_money = 50000;
+            g_zone = int(std::find_if(g_zones.begin(), g_zones.end(), [](const Zone& q) { return q.map != 0; }) - g_zones.begin());
+            check(shopRow() == 0, "carte perso : boutique du menu coupee");
+            g_page = P_SHOP, rows();
+            check(g_page == P_MAIN, "carte perso : page boutique fermee");
+            for (ShopItem& it : g_shop) buy(it);
+            check(g_money == 50000 && g_jobs.size() == jobs && !g_buying, "carte perso : aucun achat par le menu");
+            g_zone = int(std::find_if(g_zones.begin(), g_zones.end(), [](const Zone& q) { return q.map == 0; }) - g_zones.begin());
+            check(g_zone < int(g_zones.size()) && shopRow() == 1, "carte du mod : boutique ouverte");
+            g_page = P_SHOP;
+            check(rows().size() > g_shop.size() && g_page == P_SHOP, "carte du mod : page boutique la");
+            g_zone = zoneWas, g_money = moneyWas, g_page = pageWas;
+        }
         const auto kept = g_carry;
         const uint32_t held = g_held;
         g_carry = {0x5875B5DCu}, g_owned.clear();
