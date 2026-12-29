@@ -54,14 +54,18 @@
 > - GTA VI et ses noms sont des marques de **Rockstar Games / Take-Two Interactive**. Ce projet **n'est ni affilié, ni
 >   approuvé, ni sponsorisé** par eux. Si tu aimes GTA VI, soutiens ceux qui l'ont fait : achète le jeu.
 
-## ▶ Trailer · Bande-annonce
+## ▶ Gameplay
 
-https://github.com/user-attachments/assets/1d6b6bc0-2612-4a09-9cc2-5330134727b0
+https://github.com/user-attachments/assets/bdba589d-978b-4222-9cf7-7e40a0bf96bf
 
 <p align="center">
-  <b>Trailer made in Blender. Not in-game footage.</b><br>
-  <b>Bande-annonce faite avec Blender. Ce ne sont pas des images du jeu.</b><br>
-  <sub>Motion capture / Capture de mouvement : <a href="https://www.ianxmason.com/100style/">The 100STYLE Dataset - Ian Mason</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), adapted / adaptée · <a href="#credits--crédits">Credits / Crédits</a></sub>
+  <b>Real in-game footage</b>, recorded on a version older than v2.2.0: the new zombie animations are not in this video yet.<br>
+  It was recorded on a <b>custom map that is not included in the mod</b>. To get it, join our <b><a href="https://discord.gg/pPHJhqWk2c">Discord</a></b>.
+</p>
+
+<p align="center">
+  <b>Vraies images du jeu</b>, filmées sur une version d'avant la v2.2.0 : les nouvelles animations des zombies n'y sont pas encore.<br>
+  La vidéo a été prise sur une <b>map custom qui n'est pas fournie avec le mod</b>. Pour l'avoir, rejoins notre <b><a href="https://discord.gg/pPHJhqWk2c">Discord</a></b>.
 </p>
 
 
@@ -909,7 +913,6 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
   by classic zombie-survival lobbies; no image, font file or code was taken from any game.
 - Co-op: UDP, UPnP Internet Gateway Device (SSDP discovery, `AddPortMapping`), Crockford Base32 for the invite codes.
   No server, no third-party service.
-- Trailer / Bande-annonce: made in [Blender](https://www.blender.org/). Zombie movements adapted from [The 100STYLE Dataset - Ian Mason](https://www.ianxmason.com/100style/) (Ian Mason, Sebastian Starke, Taku Komura, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); one hairstyle by 04saken (MakeHuman community, CC BY 4.0). Characters built with [MPFB](https://static.makehumancommunity.org/mpfb.html) and MakeHuman assets, scenery and textures from [Poly Haven](https://polyhaven.com/) (CC0).
 - Synthesised sounds: Schroeder reverberator (M. R. Schroeder, 1962), band-pass filter from Robert Bristow-Johnson's *Audio EQ Cookbook*.
 - Microsoft Direct2D, DirectWrite, WIC, XAudio2, X3DAudio, Media Foundation · Node.js · Python, NumPy, Pillow.
 - Fonts: Bahnschrift, Georgia, Impact, Segoe UI, Ink Free (Windows system fonts, not redistributed).
