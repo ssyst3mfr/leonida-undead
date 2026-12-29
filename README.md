@@ -56,7 +56,7 @@
 
 ## ▶ Gameplay
 
-https://github.com/user-attachments/assets/bdba589d-978b-4222-9cf7-7e40a0bf96bf
+https://github.com/user-attachments/assets/1a965496-edd2-4259-8f01-b3f3e8e42a12
 
 <p align="center">
   <b>Real in-game footage</b>, recorded on a version older than v2.2.0: the new zombie animations are not in this video yet.<br>
