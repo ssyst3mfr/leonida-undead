@@ -20,6 +20,12 @@
 
 <br>
 
+https://github.com/user-attachments/assets/cf826e37-3ded-4a3d-8df9-212e56d39d40
+
+<p align="center"><sub><b>Nouveau dans la v2.3.0 : les Backrooms, incluses dans le mod.</b> Vidéo faite dans Blender avec les vrais fichiers de la map, pas filmée en jeu. Mouvements des zombies : The 100STYLE Dataset - Ian Mason (CC BY 4.0).</sub></p>
+
+<br>
+
 https://github.com/user-attachments/assets/1a965496-edd2-4259-8f01-b3f3e8e42a12
 
 <p align="center"><sub>Vraies images du jeu, filmées avant la v2.2.0 et ses nouvelles animations de zombies. La map de la vidéo est une map perso, partagée sur notre <a href="https://discord.gg/pPHJhqWk2c">Discord</a> : elle n'est pas dans le mod.</sub></p>
@@ -60,9 +66,7 @@ Active le **Blackout** : lampadaires, enseignes et fenêtres, tout s'éteint. Il
 **Prison**, **Junkyard**, **Zone Portuaire** et **Zoo** sont fournis, et depuis la v2.3.0 les **Backrooms** : une grande carte difficile faite par
 nous, avec des portes à acheter, des armes dessinées à la craie sur les murs et des néons qui lâchent.
 
-https://github.com/user-attachments/assets/cf826e37-3ded-4a3d-8df9-212e56d39d40
-
-<p align="center"><sub>Vidéo faite dans Blender avec les vrais fichiers de la map, pas filmée en jeu. Mouvements des zombies : The 100STYLE Dataset - Ian Mason (CC BY 4.0).</sub></p>
+<img src="docs/images/backrooms.jpg" alt="Un couloir jaune sans fin sous des néons, quelque chose court vers toi (image faite dans Blender)" width="100%">
 
 Tu peux aussi [ajouter des maps de la communauté, ou créer la tienne](docs/custom-maps.fr.md) dans Blender.
 

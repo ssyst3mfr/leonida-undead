@@ -20,6 +20,12 @@
 
 <br>
 
+https://github.com/user-attachments/assets/cf826e37-3ded-4a3d-8df9-212e56d39d40
+
+<p align="center"><sub><b>New in v2.3.0: the Backrooms, included in the mod.</b> Made in Blender with the real map files, not in-game footage. Zombie motion: The 100STYLE Dataset - Ian Mason (CC BY 4.0).</sub></p>
+
+<br>
+
 https://github.com/user-attachments/assets/1a965496-edd2-4259-8f01-b3f3e8e42a12
 
 <p align="center"><sub>Real gameplay, recorded before v2.2.0 and its new zombie animations. The map in the video is a custom map, shared on our <a href="https://discord.gg/pPHJhqWk2c">Discord</a>: it is not in the mod.</sub></p>
@@ -60,9 +66,7 @@ Turn on **Blackout** and every street light, sign and window dies. Only the moon
 **Prison**, **Junkyard**, **Port Area** and **Zoo** are included, and since v2.3.0 the **Backrooms**: a big, hard map of our own, with doors to
 buy, weapons drawn in chalk on the walls and lights that fail.
 
-https://github.com/user-attachments/assets/cf826e37-3ded-4a3d-8df9-212e56d39d40
-
-<p align="center"><sub>Made in Blender with the real map files, not in-game footage. Zombie motion: The 100STYLE Dataset - Ian Mason (CC BY 4.0).</sub></p>
+<img src="docs/images/backrooms.jpg" alt="An endless yellow corridor under neon lights, something is running towards you (picture made in Blender)" width="100%">
 
 You can also [add maps made by the community, or build your own](docs/custom-maps.md) in Blender.
 
