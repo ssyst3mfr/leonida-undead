@@ -53,7 +53,7 @@ Spend your money in the shop, upgrade your guns, or feed the **mystery box**: $1
 | **Double&nbsp;Tap** | $2,000 | 1.5× damage |
 | **Quick&nbsp;Revive** | $1,500 | A second life alone, faster revives in co-op |
 
-Zombies also drop **power-ups**: Instant Kill, Double Cash, Full Ammo and Nuke. Keep them for the worst moment.
+Zombies also drop **power-ups**: Instant Kill, Double Cash, Full Ammo and Nuke. They float where the zombie fell: run through one and it starts at once.
 
 ## Then the lights go out
 

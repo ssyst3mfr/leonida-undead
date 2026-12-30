@@ -367,8 +367,8 @@ void recover() {  // mod recharge en pleine partie : le joueur d'abord, le sol e
 
 // ---- zombies ----
 // Point d'apparition : pas visible du joueur, pas a cote de lui, pas utilise a l'instant. Faux : attendre un peu.
-bool spawn(Vector3 player, Vector3* out) {
-    if (theatre::g_big) return theatre::spawn(player, out);
+bool spawn(Vector3 player, Vector3* out, bool shown) {
+    if (theatre::g_big) return theatre::spawn(player, out, shown);
     const uint64_t t = now();
     const P2 me2{player.x, player.y};
     std::vector<Exit*> ok;
@@ -378,7 +378,7 @@ bool spawn(Vector3 player, Vector3* out) {
         const float d = g_grid.walk(e.at, me2);
         if (d >= Grid::kFar) continue;
         if (!far_ || d > g_grid.walk(far_->at, me2)) far_ = &e;
-        if (d > 10.f && !(g_grid.sees(e.at, me2) && seen(Vector3{e.at.x, e.at.y, kFloor + 1.f}))) ok.push_back(&e);
+        if (d > 10.f && (shown || !(g_grid.sees(e.at, me2) && seen(Vector3{e.at.x, e.at.y, kFloor + 1.f})))) ok.push_back(&e);
     }
     Exit* e = ok.empty() ? far_ : ok[size_t(g_rng()) % ok.size()];
     if (!e || g_grid.walk(e->at, me2) < 5.f) return false;
@@ -419,7 +419,7 @@ void relocate(Zombie& z, Vector3 player, uint64_t t) {
 }
 // Un tour de decision pour un zombie vivant. En ligne droite et tout pres : il attaque ; sinon il suit le chemin.
 void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
-    if (z.hitAt) return;  // il attaque (zanims.h)
+    if (z.hitAt || z.rise) return;  // il attaque, ou il sort du sol (zanims.h)
     const P2 a{at.x, at.y}, b{c.x, c.y};
     const float d = gap(a, b);
     const bool fights = gameCombat(z.species), near_ = theatre::g_big ? theatre::sees(at, c) : g_grid.sees(a, b);

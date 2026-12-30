@@ -61,6 +61,8 @@ VH_API uint64_t* nativeCall() {
         g_played.push_back(a);
     }
     else if (g_id == zanim::kPlaying) r[0] = g_plays;
+    else if (g_id == zanim::kFxLoopAt) r[0] = 77;
+    else if (g_id == zanim::kFxExists) r[0] = 1;
     else if (g_id == zanim::kSpeed) memcpy(r, &g_zspeed[g_args[0]], 4);
     else if (g_id == id::GET_ENTITY_HEADING && g_zhead.count(g_args[0])) memcpy(r, &g_zhead[g_args[0]], 4);
     else if (g_id == id::SET_ENTITY_HEADING && g_zhead.count(g_args[0])) memcpy(&g_zhead[g_args[0]], &g_args[2], 4);
@@ -924,6 +926,8 @@ void theatreTest() {
     for (const uint64_t h : kLeafHosts) once.insert(h), ++many;
     for (const uint64_t h : perks::kHosts) once.insert(h), ++many;
     for (const uint64_t h : punch::kHosts) once.insert(h), ++many;
+    for (const uint64_t h : drops::kHosts) once.insert(h), ++many;
+    for (const uint64_t h : box3d::kArmHosts) once.insert(h), ++many;
     for (const uint64_t h : box3d::load::kBoxHosts) once.insert(h), ++many;
     for (const uint64_t h : box3d::load::kLidHosts) once.insert(h), ++many;
     check(once.size() == many, "theatre : aucun objet pris deux fois");
@@ -1534,6 +1538,33 @@ void animsTest() {
     run(1000);
     check(g_played.empty(), "animaux : pas d'animation de zombie");
 
+    // Sortie du sol a l'apparition
+    const uint32_t kRise = zanim::kClips[zanim::RISE].hash;
+    const auto buried = [&] { fresh(1.2f, 0.f), g_visible[900] = false, g_calls.clear(); return zanim::bury(g_z[0]); };
+    check(buried() && g_z[0].rise == 1, "sortie du sol : le zombie attend, cache");
+    zanim::frame(t), t += 16;
+    check(g_played.size() == 1 && g_played[0].clip == kRise && g_played[0].mask == 0 && !g_visible[900], "sortie du sol : le clip part avant qu'on le voie");
+    run(200);
+    check(g_visible[900] && g_calls[zanim::kFxLoopAt] == 1, "sortie du sol : visible, un seul effet de terre");
+    g_calls.clear(), updateZombies();
+    check(g_calls[id::TASK_COMBAT_PED] == 0 && g_z[0].nextTask == 0, "sortie du sol : aucune tache pendant qu'il sort");
+    run(2000);
+    check(g_z[0].rise == 2 && g_played.size() == 1 && g_blows == 0 && g_z[0].dust == 0, "sortie du sol : ni attaque ni marche avant la fin, terre arretee");
+    run(1500);
+    check(g_z[0].rise == 0 && g_played.size() > 1 && g_played[1].clip == kHit, "sortie du sol : ensuite il attaque");
+    fresh(10.f, 0.f), g_visible[900] = false, zanim::bury(g_z[0]), run(2560), g_zspeed[900] = 1.3f, run(600);
+    check(g_z[0].anim == zanim::WALK && g_played.back().clip == kWalk && g_played[1].phase == 0.f, "sortie du sol : il enchaine sur le debut de la marche");
+    buried(), run(300), g_z[0].dead = true, zanim::frame(t);
+    check(g_z[0].rise == 0 && g_z[0].dust == 0, "sortie du sol : tue en route, plus rien ne reste");
+    buried(), g_plays = false, run(500);
+    check(g_z[0].rise == 0 && g_visible[900] && zanim::active(), "sortie du sol refusee : il apparait debout");
+    fresh(10.f, 1.f, false, 0);
+    check(!zanim::bury(g_z[0]), "animaux : ils ne sortent pas du sol");
+    buried(), g_z[0].copy = true, zanim::frame(t);
+    check(g_z[0].rise == 1 && g_played.empty(), "invite : attend la position de l'hote");
+    { sync::Pose p{}; p.ms = 1, p.vel = {1.2f, 0, 0}; g_z[0].track.push(p); zanim::frame(t); }
+    check(g_z[0].rise == 0 && g_visible[900] && g_played.empty(), "invite : un zombie deja en marche ne ressort pas du sol");
+
     // Le jeu refuse nos clips : retour au combat d'avant
     fresh(1.3f, 1.2f), zanim::g_seen = zanim::g_miss = 0;
     zanim::frame(t), g_plays = false, run(60000);
@@ -1547,6 +1578,142 @@ void animsTest() {
     (void)file;
     zanim::g_on = zanim::g_react = false, g_z.clear(), g_zpos = before, g_phase = ::Phase::Off, g_jobs.clear(), g_origMaxHp = 0, g_plays = true, g_fights = false;
 }
+// readable() est appele plusieurs fois par image : il ne doit rien couter, meme au milieu d'un gros bloc comme ceux du jeu.
+void readableTest() {
+    const size_t big = 1ull << 30;
+    char* a = static_cast<char*>(VirtualAlloc(nullptr, big, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    char* b = static_cast<char*>(VirtualAlloc(nullptr, 0x4000, MEM_RESERVE, PAGE_READWRITE));
+    if (!a || !b) { check(false, "memoire lisible : essai impossible"); return; }
+    for (size_t i = 0; i < big; i += 4096) a[i] = 1;
+    LARGE_INTEGER f, q0, q1;
+    QueryPerformanceFrequency(&f), QueryPerformanceCounter(&q0);
+    bool ok = true;
+    for (int i = 0; i < 1000; ++i) ok = ok && readable(uint64_t(a) + size_t(i) * 4096, 0x18);
+    QueryPerformanceCounter(&q1);
+    const double each = double(q1.QuadPart - q0.QuadPart) * 1000.0 / double(f.QuadPart) / 1000.0;
+    printf("memoire lisible : %.5f ms par question dans un bloc de 1 Go\n", each);
+    check(ok && each < 0.05, "memoire lisible : la question ne coute rien dans un gros bloc");
+    DWORD old;
+    VirtualAlloc(b, 0x1000, MEM_COMMIT, PAGE_READWRITE);
+    VirtualAlloc(b + 0x1000, 0x1000, MEM_COMMIT, PAGE_READONLY);
+    const uint64_t p = uint64_t(b);
+    check(readable(p, 8) && readable(p + 0x1000, 8) && readable(p + 0xFFC, 8) && !readable(p + 0x1FFC, 8) && !readable(p + 0x2000, 8), "memoire lisible : page absente refusee, a cheval aussi");
+    VirtualProtect(b + 0x1000, 0x1000, PAGE_NOACCESS, &old);
+    check(!readable(p + 0x1000, 8) && !readable(0, 8) && !readable(0x8000, 8) && !readable(~0ull - 4, 8) && !readable(0x00FFFFFFFFFFFFF0ull, 8), "memoire lisible : adresses interdites refusees");
+    VirtualFree(a, 0, MEM_RELEASE), VirtualFree(b, 0, MEM_RELEASE);
+}
+
+// Bonus au sol : pose la ou l'ennemi meurt, traverse, active au contact, disparait au bout de 30 s.
+void dropsTest() {
+    using namespace drops;
+    const box3d::Spot *b0 = boxw::spot, *p0 = punch::spot;
+    boxw::spot = punch::spot = nullptr;
+    const int chance = C.bonusChance;
+    coop::g_game = false, coop::g_down = false, g_paused = false, g_menuOpen = false;
+    g_phase = ::Phase::Wave, g_round = 3, g_special = false, g_dead = false, g_hp = 200, g_wall = 1;
+    g_z.clear(), g_jobs.clear();
+    each([](int b, Drop& d) { d = Drop{}, d.obj.a = d.obj.b = uint64_t(900 + b * 10 + (&d - g_d[b])), d.ready = true; });
+    resetBonuses();
+    const auto run = [&](double ms) { for (; ms > 0; ms -= 50) drops::frame(now(), 50); };
+    const auto dead = [&](float x) {  // un zombie meurt en x, 0, le milieu du corps a 1 m
+        g_zpos[4242] = {x, 0, 1.f};
+        Zombie z;
+        z.ped.a = z.ped.b = 4242;
+        killEnemy(z, "corps", false, 1);
+    };
+    g_mePos = {0, 0, 1.f};
+    C.bonusChance = 0, dead(8.f);
+    check(count() == 0, "bonus : 0 % de chances, rien au sol");
+    C.bonusChance = 100, dead(8.f);
+    check(count() == 1, "bonus : 100 % de chances, un bonus au sol");
+    bool idle = true;
+    for (double l : g_bonusLeft) idle = idle && l == 0;
+    run(1000);
+    check(idle && count() == 1 && !g_bonusFxAt, "bonus : rien ne s'active a distance");
+    int b = -1;
+    uint64_t obj = 0;
+    each([&](int k, Drop& d) { if (d.live) b = k, obj = d.obj.a; });
+    const Vector3 o = g_at[obj];
+    check(b >= 0 && std::fabs(o.x - 8.f) < 0.01f && std::fabs(o.y) < 0.01f && std::fabs(o.z - kHigh) < 0.1f, "bonus : le modele flotte a 1 m du sol, la ou le zombie est mort");
+    float lean = 0, sway[2] = {}, yaw = 0;
+    for (double a = 0; a < kLifeMs; a += 16) {
+        const box3d::V3 r = turn(a);
+        lean = std::max(lean, std::acos(std::cos(r.x) * std::cos(r.y))), yaw = std::max(yaw, r.z);
+        sway[0] = std::max(sway[0], std::fabs(r.x)), sway[1] = std::max(sway[1], std::fabs(r.y));
+    }
+    check(yaw > 6.2f && sway[0] > 0.15f && sway[1] > 0.15f && lean < 0.35f, "bonus : tourne et se balance, sans jamais se retourner");
+    // chaque sorte s'active en passant dessus
+    resetBonuses();
+    drops::spawn(B_INSTA, {3, 0, 1}), g_mePos = {3, 0, 1};
+    run(300);
+    check(count() == 1 && !bonusOn(B_INSTA), "bonus : pas ramasse pendant qu'il sort du corps");
+    run(300);
+    check(count() == 0 && bonusOn(B_INSTA) && g_bonusFx == B_INSTA && g_bonusFxAt, "bonus : passer dessus lance la mort instantanee");
+    drops::spawn(B_DOUBLE, {3, 0, 1}), run(600);
+    check(bonusOn(B_DOUBLE) && std::fabs(g_bonusLeft[B_DOUBLE] - 60000) < 1, "bonus : points doubles, 60 s");
+    drops::spawn(B_NUKE, {3, 0, 1}), run(600);
+    check(g_nukeUntil > now(), "bonus : nuke lancee");
+    drops::spawn(B_AMMO, {3, 0, 1}), run(600);
+    check(count() == 0 && g_bonusFx == B_AMMO, "bonus : munitions max");
+    // pause, mort, etage, duree
+    resetBonuses();
+    drops::spawn(B_INSTA, {3, 0, 1}), run(600 - 200);
+    g_paused = true, run(2000), g_paused = false;
+    g_mePos = {3, 0, 4.5f}, run(1000);
+    check(count() == 1, "bonus : pas ramasse depuis l'etage du dessus");
+    g_mePos = {3, 0, 1}, g_paused = true;
+    for (int i = 0; i < 100; ++i) drops::frame(now(), 0);
+    check(count() == 1, "bonus : rien pendant la pause");
+    g_paused = false, coop::g_down = true, run(500);
+    check(count() == 1, "bonus : un joueur a terre ne ramasse rien");
+    coop::g_down = false, g_mePos = {50, 0, 1};
+    run(31000);
+    check(count() == 0 && !bonusOn(B_INSTA), "bonus : parti au bout de 30 s sans s'activer");
+    // trois du meme : le plus vieux laisse sa place
+    drops::spawn(B_NUKE, {1, 0, 1}), run(100), drops::spawn(B_NUKE, {2, 0, 1}), run(100), drops::spawn(B_NUKE, {7, 0, 1});
+    bool one = false, seven = false;
+    each([&](int, Drop& d) { one = one || (d.live && d.at.x == 1.f), seven = seven || (d.live && d.at.x == 7.f); });
+    check(count() == 2 && !one && seven, "bonus : le plus vieux laisse sa place");
+    // nuke : aucun bonus ; manche speciale : munitions max au dernier mort
+    resetBonuses();
+    {
+        g_zpos[4242] = {9, 0, 1};
+        Zombie z;
+        z.ped.a = z.ped.b = 4242;
+        killEnemy(z, "nuke", false, 1);
+    }
+    check(count() == 0, "bonus : les morts de la nuke n'en laissent pas");
+    g_special = true, coop::roundCash(100), g_special = false;
+    check(count() == 1 && g_d[B_AMMO][0].live && g_d[B_AMMO][0].at.x == 9.f, "bonus : manche speciale, munitions max la ou tombe le dernier");
+    // invite en coop : seulement pour ses propres morts, la ou son zombie est tombe chez lui
+    {
+        resetBonuses(), g_mePos = {50, 0, 1}, g_zpos[4243] = {12, 0, 1};
+        const auto copy = [&](int who, bool nuke) {
+            g_z.clear();
+            Zombie z;
+            z.ped.a = z.ped.b = 4243, z.zid = 77, z.copy = true;
+            g_z.push_back(z);
+            coop::killCopy(77, who, 50, false, nuke);
+            return count();
+        };
+        const int other = copy(coop::mySlot() + 1, false), burnt = copy(coop::mySlot(), true), mine = copy(coop::mySlot(), false);
+        float x = 0;
+        each([&](int, Drop& d) { if (d.live) x = d.at.x; });
+        check(!other && !burnt && mine == 1 && x == 12.f, "bonus : invite, un bonus pour ses morts a lui");
+        g_z.clear(), g_zpos.erase(4243);
+    }
+    // modele efface par le jeu ou absent : l'icone reste, et s'active pareil
+    resetBonuses(), g_d[B_DOUBLE][0].ready = false, g_mePos = {50, 0, 1};
+    drops::spawn(B_DOUBLE, {3, 0, 1}), run(600), g_mePos = {3, 0, 1}, run(100);
+    check(bonusOn(B_DOUBLE), "bonus : sans modele, il marche aussi");
+    drops::spawn(B_NUKE, {60, 0, 1});
+    drops::end();
+    check(count() == 0 && !g_d[B_NUKE][0].obj.valid() && !GetEnvironmentVariableW(kFlag, nullptr, 0), "bonus : fin de partie, tout est retire");
+    resetBonuses();
+    g_zpos.erase(4242), C.bonusChance = chance, g_wall = 0, g_z.clear(), g_jobs.clear(), g_money = 0;
+    boxw::spot = b0, punch::spot = p0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1564,7 +1731,7 @@ int main(int argc, char** argv) {
     // 1 : boite, machines, carte ; 2 : theatre et chargement ; 3 : animations des zombies ; rien : tout
     const int part = argc > 1 ? atoi(argv[1]) : 0;
     if (part == 0 || part == 3) animsTest();
-    if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), skyTest(), coopTest(s);
+    if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), readableTest(), dropsTest(), skyTest(), coopTest(s);
     if (part == 0 || part == 2) flickerTest(), customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);
     return g_fail != 0;

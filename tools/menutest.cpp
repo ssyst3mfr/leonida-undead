@@ -284,6 +284,87 @@ void pageShots(const std::wstring& out) {
     }
     coop::S.close();
 }
+// Langues dans des fichiers (lang.h) : lecture, repli en anglais, choix dans le menu, relecture pendant le jeu
+void langTest() {
+    g_bad = 0;
+    const std::wstring before = g_dir;
+    wchar_t tmp[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    const std::wstring dir = std::wstring(tmp) + L"undead_langtest_" + std::to_wstring(GetCurrentProcessId()), folder = dir + L"\\ZombieMode\\lang";
+    CreateDirectoryW(dir.c_str(), nullptr), CreateDirectoryW((dir + L"\\ZombieMode").c_str(), nullptr), CreateDirectoryW(folder.c_str(), nullptr);
+    g_dir = dir;
+    const auto put = [&](const wchar_t* name, const std::string& s, DWORD day) {
+        spit(folder + name, s);
+        const HANDLE h = CreateFileW((folder + name).c_str(), FILE_WRITE_ATTRIBUTES, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        const FILETIME ft{0, 31000000u + day * 201u};
+        SetFileTime(h, nullptr, nullptr, &ft), CloseHandle(h);
+    };
+    nextLanguage(1);
+    CHECK(!g_en && languageName() == "Fran\xC3\xA7" "ais");  // sans fichier : comme avant
+    nextLanguage(1);
+    CHECK(g_en && languageId() == "en");
+    put(L"\\es.txt", "\xEF\xBB\xBF# essai\r\n@name = Espa\xC3\xB1ol\r\nSHOP = TIENDA\r\n  (ammo)=(munici\xC3\xB3n)\r\nROUND %d = RONDA %s\r\nPlayer %d = Jugador\r\nBACK =\r\nZoo = Zool\xC3\xB3gico\r\n"
+                       "Upgrade %s for %s = Mejorar %s por %s, 100%\r\nAdrenaline (speed +15%) = Adrenalina (+15%)", 1);
+    put(L"\\_english.txt", "SHOP = NON", 1), put(L"\\README.txt", "SHOP = NON", 1);
+    useLanguage("ES");
+    CHECK(languageName() == "Espa\xC3\xB1ol" && g_en);
+    CHECK(std::string(T("BOUTIQUE", "SHOP")) == "TIENDA");
+    CHECK(std::string(T(" (munitions)", " (ammo)")) == " (munici\xC3\xB3n)");  // l'espace du debut revient
+    CHECK(std::string(T("MANCHE %d", "ROUND %d")) == "ROUND %d");              // %s a la place de %d : refuse
+    CHECK(std::string(T("Joueur %d", "Player %d")) == "Player %d");            // %d oublie : refuse
+    CHECK(std::string(T("x", "Upgrade %s for %s")) == "Upgrade %s for %s");    // un % en trop : refuse
+    CHECK(std::string(T("x", "Adrenaline (speed +15%)")) == "Adrenalina (+15%)");
+    CHECK(std::string(T("RETOUR", "BACK")) == "BACK");                         // vide : anglais
+    CHECK(zoneName("Zoo") == "Zool\xC3\xB3gico" && zoneName("Port Area / Zone Portuaire") == "Port Area" && zoneName("Ma carte") == "Ma carte");
+    CHECK(ui::upper("munici\xC3\xB3n") == "MUNICI\xC3\x93N" && ui::upper("\xD0\xB6") == "\xD0\x96");
+    const char* old = T("BOUTIQUE", "SHOP");
+    put(L"\\es.txt", "SHOP = COMERCIO", 2);
+    refreshLanguage();
+    CHECK(std::string(T("BOUTIQUE", "SHOP")) == "COMERCIO" && std::string(old) == "TIENDA");  // relu, l'ancien texte reste lisible
+    CHECK(languageName() == "es");
+    DeleteFileW((folder + L"\\es.txt").c_str()), refreshLanguage();
+    CHECK(std::string(T("BOUTIQUE", "SHOP")) == "COMERCIO");
+    put(L"\\es.txt", "SHOP = Espa\xF1" "a", 3), refreshLanguage();  // enregistre en ANSI
+    CHECK(GetACP() != 1252 || std::string(T("BOUTIQUE", "SHOP")) == "Espa\xC3\xB1" "a");
+    nextLanguage(1);
+    CHECK(g_en && !lang::g_pack);
+    nextLanguage(-1);
+    CHECK(languageId() == "es");
+    wchar_t w[32] = {};
+    GetPrivateProfileStringW(L"game", L"language", L"", w, 32, (dir + L"\\ZombieMode.ini").c_str());
+    CHECK(std::wstring(w) == L"es");
+    useLanguage("de");
+    CHECK(g_en && !lang::g_pack && std::string(T("BOUTIQUE", "SHOP")) == "SHOP");  // pas de fichier : anglais
+    useLanguage("francais");
+    CHECK(!g_en);
+    useLanguage("en");
+    for (const wchar_t* n : {L"\\es.txt", L"\\_english.txt", L"\\README.txt"}) DeleteFileW((folder + n).c_str());
+    DeleteFileW((dir + L"\\ZombieMode.ini").c_str()), RemoveDirectoryW(folder.c_str()), RemoveDirectoryW((dir + L"\\ZombieMode").c_str()), RemoveDirectoryW(dir.c_str());
+    g_dir = before;
+    std::puts(g_bad ? "langues : DES TESTS ONT ECHOUE" : "langues : TOUT EST BON");
+}
+// Le portugais livre, dans toutes les pages (MT_LANG=pt-BR) : les textes tiennent-ils ?
+void langShots(const std::wstring& out, const std::string& id) {
+    for (const lang::File& f : lang::files(L"dist\\lang"))
+        if (lang::same(f.id, id)) lang::g_pack = lang::read(f, nullptr);
+    if (!lang::g_pack) { std::puts("langue absente"); return; }
+    g_en = true;
+    g_zones = {{"Prison", {}, 0.f, 150.f, 0}, {"Junkyard", {}, 0.f, 275.f, 0}, {"Port Area / Zone Portuaire", {}, 0.f, 200.f, 0}, {"Zoo", {}, 0.f, 200.f, 1}, {"Backrooms", {}, 0.f, 115.f, 2, 5678, true}};
+    g_menuOpen = true;
+    const std::pair<int, const wchar_t*> pages[] = {{P_MAIN, L"main"}, {P_SETTINGS, L"settings"}, {P_MAP, L"map"}, {P_LOBBY, L"lobby"}, {P_SHOP, L"shop"}};
+    for (const auto& p : pages) go(decltype(g_page)(p.first)), g_sel = p.first == P_MAIN ? 3 : 0, shot(out + L"\\lang-" + p.second + L".png");
+    coop::S.host(27499, g_nick, 0, nullptr);
+    mate(0, "Ghost", 0), mate(1, "Lisa", 1);
+    go(P_MAIN), g_sel = 0, shot(out + L"\\lang-host.png");
+    go(P_LOBBY), shot(out + L"\\lang-host-lobby.png");
+    coop::S.close();
+    g_phase = Phase::Wave, g_zone = 0, g_round = 7, g_money = 4350;
+    go(P_MAIN), shot(out + L"\\lang-ingame.png");
+    g_menuOpen = false, g_toSpawn = 9, g_bonusLeft[B_DOUBLE] = 42000, g_bonusLeft[B_INSTA] = 9000;
+    shot(out + L"\\lang-hud.png", 2);
+    g_phase = Phase::GameOver, g_round = 23, g_kills = 1284, g_overAt = now() - 6000, g_overWhy = T("x", "YOU LEFT THE ZONE");
+    shot(out + L"\\lang-over.png", 2);
+}
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -293,6 +374,7 @@ int wmain(int argc, wchar_t** argv) {
     DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(&dw));
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic));
     zonesTest();
+    langTest();
     g_zones.push_back({"Vice Beach", {}, 0.f, 120.f});
     g_zones.push_back({"Port Gellhorn", {}, 0.f, 180.f});
     g_menuOpen = true;
@@ -313,6 +395,7 @@ int wmain(int argc, wchar_t** argv) {
     ui::g_measure = measureText;
 #endif
 
+    if (const char* id = getenv("MT_LANG")) return langShots(out, id), 0;
     shot(out + L"\\1-solo.png");
     g_sel = 2;
     shot(out + L"\\2-solo-lobby-row.png");

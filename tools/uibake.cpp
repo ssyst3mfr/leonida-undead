@@ -767,6 +767,24 @@ void bakeGlow() {
     save(im, L"ember.png");
 }
 
+// Lueur verte des bonus au sol : presque vide au milieu, sinon elle verdit l'or.
+void bakeHalo() {
+    const int s = 256;
+    Img im(s, s);
+    Mask m(s, s);
+    for (int y = 0; y < s; ++y)
+        for (int x = 0; x < s; ++x) {
+            const float dx = (x - s / 2 + 0.5f) / (s / 2), dy = (y - s / 2 + 0.5f) / (s / 2);
+            const float d = std::sqrt(dx * dx + dy * dy);
+            m(x, y) = clamp01(0.40f * std::exp(-d * d * 4.5f) * (0.18f + 0.82f * smooth(0.12f, 0.5f, d)) * smooth(1.f, 0.55f, d) * 1.7f);
+        }
+    paintFn(im, m, [&](int x, int y) {
+        const float dx = (x - s / 2) / float(s / 2), dy = (y - s / 2) / float(s / 2);
+        return lerp(hex(0xC8FF9A), hex(0x2BE03A), clamp01(std::sqrt(dx * dx + dy * dy) * 1.6f));
+    });
+    save(im, L"halo.png");
+}
+
 // Degrades doux (sans bandes) : etires par le mod.
 void bakeGradients() {
     {
@@ -1061,6 +1079,7 @@ int wmain(int argc, wchar_t** argv) {
         bakeBrush(L"brush_band.png", hex(0x000000), hex(0x140808), 0.85f, 15, true);
     }
     if (want(L"ember")) bakeGlow();
+    if (want(L"halo")) bakeHalo();
     if (want(L"grad")) bakeGradients();
     if (want(L"blood")) bakeBloodEdge();
     if (want(L"map")) bakeMapCard();

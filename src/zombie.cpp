@@ -41,6 +41,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "lang.h"
 #include "main.h"
 #include "nativecaller.h"
 #include "net.h"
@@ -320,16 +321,17 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.3.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.4.0";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
 std::string g_nick;
 int g_lead = 0;  // 0 Lucia, 1 Jason
 
-// Langue des textes a l'ecran : anglais par defaut, francais avec [game] language=fr (ou depuis le menu F4).
+// Langue des textes a l'ecran : anglais par defaut, francais avec [game] language=fr, ou un fichier de ZombieMode\lang (lang.h).
+// Le choix se fait aussi dans le menu F4. Avec un fichier, g_en reste vrai : ce qui n'est pas traduit sort en anglais.
 bool g_en = true;
-const char* T(const char* fr, const char* en) { return g_en ? en : fr; }
+const char* T(const char* fr, const char* en) { return lang::find(en, g_en ? en : fr); }
 
 // Effets d'interface declenches par le jeu
 struct Popup {
@@ -357,7 +359,7 @@ const char* const kDefaultIni =
     "; radius in metres where every vehicle is removed (except yours)\n"
     "vehicle_radius=1500\n"
     "[game]\n"
-    "; language of the texts: en = English, fr = Francais (also in the F4 menu)\n"
+    "; language of the texts: en = English, fr = Francais, or the name of a file in ZombieMode\\lang, like pt-BR (also in the F4 menu)\n"
     "language=en\n"
     "start_money=500\n"
     "; in-game hour during the mode (0 = midnight, -1 = keep the game's time)\n"
@@ -390,8 +392,46 @@ int iniInt(const std::wstring& ini, const wchar_t* sec, const wchar_t* key, cons
     return int(GetPrivateProfileIntW(sec, key, old, ini.c_str()));
 }
 
-void saveLanguage() {
-    WritePrivateProfileStringW(L"game", L"language", g_en ? L"en" : L"fr", (g_dir + L"\\ZombieMode.ini").c_str());
+std::string languageId() {
+    const lang::Pack* p = lang::g_pack;
+    return p ? p->id : g_en ? "en" : "fr";
+}
+std::string languageName() {
+    const lang::Pack* p = lang::g_pack;
+    if (p && p->name != p->id) return p->name;
+    const std::string id = languageId();
+    return lang::same(id, "en") ? "English" : lang::same(id, "fr") ? "Fran\xC3\xA7" "ais" : id;
+}
+void useLanguage(const std::string& id) {
+    const lang::Pack* now = lang::g_pack;
+    const lang::Pack* p = nullptr;
+    for (const lang::File& f : lang::files(g_dir + L"\\ZombieMode\\lang")) {
+        if (!lang::same(f.id, id)) continue;
+        if (now && now->id == f.id && CompareFileTime(&now->at, &f.at) == 0) return;  // rien de neuf
+        std::vector<std::string> bad;
+        p = lang::read(f, &bad);
+        if (p) logf("langue : %s.txt, %zu textes", f.id.c_str(), p->text.size());
+        for (size_t i = 0; i < bad.size() && i < 20; ++i) logf("langue : %%s ou %%d differents, ligne laissee en anglais : %s", bad[i].c_str());
+        break;
+    }
+    if (!p && now && lang::same(now->id, id)) return;  // fichier retire ou illisible pendant la partie : garder ce qu'on a
+    g_en = _strnicmp(id.c_str(), "fr", 2) != 0;  // « francais » dans les anciens .ini ; fr-CA.txt se complete avec le francais
+    if (!p && !lang::same(id, "en") && !lang::same(id, "fr")) logf("langue : pas de fichier %s.txt dans ZombieMode\\lang", id.c_str());
+    lang::g_pack = p;
+}
+void refreshLanguage() { useLanguage(languageId()); }  // le fichier modifie pendant que le jeu tourne est relu a l'ouverture du menu
+void nextLanguage(int step) {
+    std::vector<std::string> ids{"en", "fr"};
+    for (const lang::File& f : lang::files(g_dir + L"\\ZombieMode\\lang"))
+        if (!lang::same(f.id, "en") && !lang::same(f.id, "fr")) ids.push_back(f.id);
+    int at = 0;
+    for (size_t i = 0; i < ids.size(); ++i)
+        if (lang::same(ids[i], languageId())) at = int(i);
+    const std::string id = ids[size_t((at + step + int(ids.size())) % int(ids.size()))];
+    useLanguage(id);
+    std::wstring w(id.size(), L'\0');
+    w.resize(size_t(std::max(0, MultiByteToWideChar(CP_UTF8, 0, id.c_str(), int(id.size()), w.data(), int(w.size())))));
+    WritePrivateProfileStringW(L"game", L"language", w.c_str(), (g_dir + L"\\ZombieMode.ini").c_str());
 }
 
 void toggleDamageNumbers() {
@@ -440,9 +480,9 @@ void loadConfig() {
     C.damageNumbers = iniInt(ini, L"game", L"damage_numbers", L"jeu", L"degats", 1) != 0;
     C.blackout = GetPrivateProfileIntW(L"game", L"blackout", 0, ini.c_str()) != 0;
     C.realModels = iniInt(ini, L"game", L"real_models", L"jeu", L"vrais_modeles", 1) != 0;
-    wchar_t lang[16] = {};
-    GetPrivateProfileStringW(L"game", L"language", L"en", lang, 16, ini.c_str());
-    g_en = towlower(lang[0]) != L'f';
+    wchar_t language[64] = {};
+    GetPrivateProfileStringW(L"game", L"language", L"en", language, 64, ini.c_str());
+    useLanguage(wideToUtf8(language));
     C.port = std::clamp(iniInt(ini, L"coop", L"port", L"coop", L"port", 27420), 1024, 65535);
     wchar_t nick[128] = {}, lead[16] = {};
     GetPrivateProfileStringW(L"player", L"name", L"", nick, 128, ini.c_str());
@@ -518,11 +558,12 @@ bool deleteEntity(const Entity& e) {
 
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-        if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-            (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-            return false;
+    // Pas de VirtualQuery : il parcourt toute la zone pour en donner la taille, 6 a 18 ms par appel dans un bloc de 3 Go comme
+    // ceux du jeu. Lire un octet par page coute moins d'un millieme de cela et refuse les memes adresses.
+    uint8_t b;
+    SIZE_T got = 0;
+    for (uint64_t q = p; q < p + n; q = (q & ~0xFFFull) + 0x1000)
+        if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(q), &b, 1, &got) || got != 1) return false;
     return true;
 }
 uint64_t rd64(uint64_t p) { return readable(p, 8) ? *reinterpret_cast<uint64_t*>(p) : 0; }
@@ -1253,6 +1294,9 @@ struct Zombie {
     float rate = 0.f, phase = 0.f, speed = 0.f;
     uint64_t animAt = 0, animSet = 0, checkAt = 0, hitAt = 0, nextHit = 0, turnAt = 0, peaceAt = 0, chasedAt = 0;
     bool checked = false;
+    int rise = 0, dust = 0;  // sortie du sol : 1 a lancer (cache), 2 en cours ; effet de terre du jeu
+    uint64_t riseAt = 0;
+    bool shown = true, fresh = false;
 };
 std::vector<Zombie> g_z;
 namespace zanim {
@@ -1261,6 +1305,8 @@ void begin();             // worker, pendant la preparation
 void end();               // worker, a l'arret
 void release();           // worker, tout a la fin
 void frame(uint64_t t);   // principale, chaque image
+bool bury(Zombie& z);     // a la creation : cache, il sortira du sol ; faux : il apparait debout
+void endDust(Zombie& z);
 }  // namespace zanim
 bool g_paused = false;   // menu F4 ouvert pendant une partie : zombies figes
 void loadBoxTextures();
@@ -1420,7 +1466,8 @@ constexpr const char* kZones150[] = {"Port Area / Zone Portuaire | 995.26, -397.
 // « Nom anglais / Nom francais » : chacun voit le sien (en coop, le nom entier est envoye). Sans « / », le meme partout.
 std::string zoneName(const std::string& n) {
     const size_t s = n.find(" / ");
-    return s == std::string::npos ? n : g_en ? n.substr(0, s) : n.substr(s + 3);
+    if (s == std::string::npos) return T(n.c_str(), n.c_str());
+    return T(n.substr(s + 3).c_str(), n.substr(0, s).c_str());
 }
 const char* diffName(int d) { return d > 1 ? T("DIFFICILE", "HARD") : d > 0 ? T("MOYEN", "MEDIUM") : T("FACILE", "EASY"); }
 uint32_t diffColor(int d) { return d > 1 ? 0xE04A4AFFu : d > 0 ? 0xE8A03CFFu : 0x8FD18FFFu; }
@@ -1435,7 +1482,7 @@ void reset(const Zone& z);
 void teleport(Vector3 v, float heading);
 void end();
 void recover();
-bool spawn(Vector3 player, Vector3* out);
+bool spawn(Vector3 player, Vector3* out, bool shown = false);  // shown : il peut apparaitre a l'ecran
 void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t);
 void walkTo(const Ped& p, Vector3 from, Vector3 to, float pace);
 void frame(uint64_t t);
@@ -1448,6 +1495,8 @@ void shopReset();
 void scan();
 int find(uint32_t map);
 int find(uint32_t map);
+struct Ambience { int hour = -1; std::string weather; };  // map.ini de la carte
+Ambience ambience(uint32_t map);
 bool prepare(const Zone& z);
 std::vector<std::string> broken();
 bool use();
@@ -1985,7 +2034,8 @@ void setupZombie(Zombie& z, const Ped& target) {
     const Ped& p = z.ped;
     ally::join(p);
     ally::against(target);
-    vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);  // la creation async les laisse invisibles
+    const bool buried = zanim::bury(z);
+    vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, buried ? FALSE : TRUE);  // la creation async les laisse invisibles
     vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
     vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
     setHealth(p, kBuf);
@@ -2003,8 +2053,8 @@ void setupZombie(Zombie& z, const Ped& target) {
     vh::invoke<void>(id::SET_PED_COMBAT_ATTRIBUTES, p, 8, FALSE);  // AlwaysFlee
     vh::invoke<void>(id::SET_PED_FLEE_ATTRIBUTES, p, 0, FALSE);
     if (z.species >= 0) vh::invoke<void>(id::SET_PED_COMBAT_MOVEMENT, p, 2);  // avance vers la cible
-    if (sky::on()) {
-        z.nextTask = 0;  // skymap.h le conduit des le prochain tour
+    if (sky::on() || buried) {
+        z.nextTask = 0;  // skymap.h le conduit des le prochain tour ; sinon updateZombies, une fois sorti du sol
         return;
     }
     if (z.runner && z.species < 0 && gameCombat(z.species)) {
@@ -2201,15 +2251,16 @@ void spawnZombie() {
     float spareD = 0.f;
     const int diff = zoneDiff();
     const uint64_t at = now();
+    const bool rises = sp < 0 && zanim::active();  // il sort du sol : il peut le faire sous les yeux du joueur
     if (sky::on()) {  // points fixes du plan
-        if (!sky::spawn(c, &pos)) return;
+        if (!sky::spawn(c, &pos, rises)) return;
         placed = true;
     } else {  // d'abord un point dont on sait qu'un chemin mene au joueur
         const rules::Range range = rules::spawnRange(diff, sp >= 0);
         rules::Spot* s = paths::g_spots.pick(c.x, c.y, at, range.lo, range.hi + 4.f, unsigned(g_rng()), [&](const rules::Spot& s) {
             Vector3 v = c;
             v.x = s.x, v.y = s.y, v.z = s.z;
-            return !seen(v) && (g_zone < 0 || zoneGap(v) < g_zones[size_t(g_zone)].radius - 4.f);
+            return (rises || !seen(v)) && (g_zone < 0 || zoneGap(v) < g_zones[size_t(g_zone)].radius - 4.f);
         });
         if (s) pos.x = s->x, pos.y = s->y, pos.z = s->z, s->used = at, placed = true;
     }
@@ -2227,7 +2278,7 @@ void spawnZombie() {
         const int ground = groundFor(pos, c.z, lastTry);
         if (!ground) continue;
         const bool cut = paths::g_spots.known(pos.x, pos.y, pos.z, c.x, c.y, at) == rules::Walk::No;  // derriere une cloture
-        if (ground == 2 && !cut && !seen(pos)) placed = true;
+        if (ground == 2 && !cut && (rises || !seen(pos))) placed = true;
         else if (const int rank = cut ? 1 : ground + 1; rank > spareRank || (rank == spareRank && d > spareD)) spare = pos, spareRank = rank, spareD = d;
     }
     if (!placed && spareRank) pos = spare, placed = true;
@@ -2289,6 +2340,7 @@ void spawnZombie() {
 
 void deleteAllZombies() {
     for (Zombie& z : g_z) {
+        zanim::endDust(z);
         removeBlip(z.blip);
         deleteEntity(z.ped);
     }
@@ -2348,7 +2400,7 @@ void startRound(int n) {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Bonus : un zombie tue a une petite chance (ZombieMode.ini, [jeu] bonus_chance, en %) d'en laisser un, tire au
-// hasard parmi les quatre. On les garde dans « Mes bonus » (menu F4) et on les utilise quand on veut.
+// hasard parmi les quatre, la ou il tombe (drops.h). Passer dessus l'active tout de suite.
 // Les durees ne s'ecoulent pas pendant la pause (menu ouvert, boite mystere).
 // ---------------------------------------------------------------------------------------------------------------
 enum BonusId { B_INSTA, B_DOUBLE, B_AMMO, B_NUKE, B_COUNT };
@@ -2368,24 +2420,27 @@ const BonusDef kBonus[B_COUNT] = {
 };
 const char* bonusName(int b) { return T(kBonus[b].fr, kBonus[b].en); }
 constexpr uint32_t kToxic = 0x7BE86AFFu;  // vert des bonus
-int g_bonusInv[B_COUNT] = {};
 double g_bonusLeft[B_COUNT] = {};  // ms restantes des bonus en cours
 uint64_t g_bonusFxAt = 0, g_nukeUntil = 0;
 int g_bonusFx = 0;
+Vector3 g_lastDeath{};  // dernier ennemi tombe : la manche speciale y laisse ses munitions
+bool g_haveDeath = false;
+namespace drops {  // drops.h
+void clear();
+void spawn(int b, Vector3 body);
+void frame(uint64_t t, double dt);
+void begin();
+void end();
+void release();
+}
 bool bonusOn(BonusId b) { return g_bonusLeft[b] > 0; }
-int bonusCount() { int n = 0; for (int c : g_bonusInv) n += c; return n; }
 void resetBonuses() {
-    for (int i = 0; i < B_COUNT; ++i) g_bonusInv[i] = 0, g_bonusLeft[i] = 0;
+    std::fill(g_bonusLeft, g_bonusLeft + B_COUNT, 0.0);
     g_bonusFxAt = g_nukeUntil = 0;
+    g_haveDeath = false;
+    drops::clear();
 }
-void gainBonus(int b) {
-    ++g_bonusInv[b];
-    g_bonusFx = b;
-    g_bonusFxAt = now();
-    play(S_BONUS_GET);
-    logf("bonus obtenu : %s (%d en reserve)", kBonus[b].fr, g_bonusInv[b]);
-}
-void maybeDropBonus() {
+void maybeDropBonus(Vector3 at) {
     if (frand(0.f, 100.f) >= float(C.bonusChance)) return;
     float total = 0;
     for (const BonusDef& b : kBonus) total += b.weight;
@@ -2395,7 +2450,7 @@ void maybeDropBonus() {
         r -= kBonus[pick].weight;
         if (r < 0) break;
     }
-    gainBonus(pick);
+    drops::spawn(pick, at);
 }
 
 int rewardOf(const Zombie& z) {
@@ -2408,13 +2463,15 @@ void killEnemy(Zombie& z, const char* why, bool finish, int idx, int killer = -1
     removeBlip(z.blip);
     z.dead = true;
     z.diedAt = now();
+    const bool there = exists(z.ped);
+    if (there) g_lastDeath = coords(z.ped), g_haveDeath = true;
     const bool mine = killer < 0 || killer == coop::mySlot();
     const bool head = strcmp(why, "tete") == 0, nuke = strcmp(why, "nuke") == 0;
     const int reward = rewardOf(z) * ((mine ? bonusOn(B_DOUBLE) : dbl) ? 2 : 1);
     if (mine) {
         ++g_kills;
         g_money += reward;
-        if (!nuke && playing()) maybeDropBonus();
+        if (!nuke && there && playing()) maybeDropBonus(g_lastDeath);
         popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
     }
     if (finish) finishOff(z.ped);
@@ -2591,16 +2648,16 @@ void trackHits() {
     }
 }
 
-extern bool g_menuOpen;
 double nowMs();
-// Utiliser un bonus de la reserve (depuis « Mes bonus »). Le menu se ferme pour qu'on voie l'effet.
+// Le joueur vient de passer sur un bonus : effet immediat.
 void useBonus(int b) {
-    if (!playing() || b < 0 || b >= B_COUNT || g_bonusInv[b] <= 0) return;
+    if (!playing() || b < 0 || b >= B_COUNT) return;
     const Ped p = me();
     if (!exists(p)) return;
-    --g_bonusInv[b];
     play(kBonus[b].sfx);
-    g_menuOpen = false;
+    g_bonusFx = b;
+    g_bonusFxAt = now();
+    logf("bonus ramasse : %s", kBonus[b].fr);
     switch (b) {
     case B_INSTA:
     case B_DOUBLE: g_bonusLeft[b] = kBonus[b].ms; break;
@@ -2637,7 +2694,6 @@ void useBonus(int b) {
         break;
     }
     }
-    notify(fmt(T("%s !", "%s!"), bonusName(b)));
 }
 
 // Chaque image : durees, brulures de la nuke, le joueur jamais en feu pendant la nuke.
@@ -2650,6 +2706,7 @@ void updateBonuses() {
         for (double& left : g_bonusLeft)
             if (left > 0) left = std::max(0.0, left - dt);
     const uint64_t t = now();
+    drops::frame(t, g_paused ? 0.0 : dt);
     const Ped p = me();
     if (g_nukeUntil && t < g_nukeUntil && exists(p)) vh::invoke<void>(id::STOP_ENTITY_FIRE, p, FALSE, FALSE);
     int idx = 0;
@@ -2704,7 +2761,7 @@ void updateZombies() {
         const float d = dist(zp, c);
         if (d < 25.f) z.lastNear = t;
         if (seen(zp)) z.lastSeen = t;
-        if (dist(zp, z.anchor) > 1.5f) z.anchor = zp, z.lastMove = t;
+        if (z.rise || dist(zp, z.anchor) > 1.5f) z.anchor = zp, z.lastMove = t;
         rules::Watch w;
         w.born = z.born, w.lastNear = z.lastNear, w.lastSeen = z.lastSeen, w.lastHit = z.lastHit, w.lastMove = z.lastMove;
         w.cutSince = z.cutSince;
@@ -2743,6 +2800,7 @@ void updateZombies() {
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
         }
+        if (z.rise) continue;  // il sort du sol (zanims.h)
         if (sky::on()) {  // le jeu ne connait pas ces murs
             sky::drive(z, p, zp, c, t);
             continue;
@@ -2811,9 +2869,52 @@ void updateZombies() {
 int g_savedHour = -1, g_savedMinute = 0;
 bool g_blackout = false;  // la partie en cours (ou qui se lance) est en Blackout
 
+int g_mapHour = -1;         // heure voulue par la carte (map.ini), avant celle du mod
+std::string g_mapWeather;   // meteo voulue par la carte, vide = ne pas toucher
+
+// Meteo de la carte, celle d'avant rendue a la fin. Le jeu la reprend au bout d'une minute environ : redemandee avec l'heure.
+namespace weather {
+constexpr uint64_t kGet = 0xCBD0EB0DF539864Dull, kSet = 0x5E2192A205C1C357ull;
+struct State { uint32_t from = 0, to = 0; float mix = 0.f; };
+State g_was;
+bool g_on = false;
+int g_logs = 0;
+
+uint32_t joaat(const std::string& n) {
+    uint32_t h = 0;
+    for (const char c : n) h += uint8_t(std::tolower(uint8_t(c))), h += h << 10, h ^= h >> 6;
+    h += h << 3, h ^= h >> 11;
+    return h + (h << 15);
+}
+State read() {
+    alignas(16) uint64_t a[2] = {}, b[2] = {};
+    alignas(16) float m[4] = {};
+    vh::invoke<void>(kGet, reinterpret_cast<uint64_t>(a), reinterpret_cast<uint64_t>(b), reinterpret_cast<uint64_t>(m));
+    return {uint32_t(a[0]), uint32_t(b[0]), m[0] >= 0.f && m[0] <= 1.f ? m[0] : 0.f};
+}
+void hold() {
+    if (g_mapWeather.empty()) return;
+    const uint32_t want = joaat(g_mapWeather);
+    if (!g_on) g_was = read(), g_on = true, g_logs = 0;
+    vh::invoke<void>(kSet, want, want, 0.f, TRUE);
+    if (g_logs++ < 3) {
+        const State s = read();
+        logf("meteo : %s (%08X) demandee, lu %08X / %08X (avant : %08X / %08X)", g_mapWeather.c_str(), want, s.from, s.to, g_was.from, g_was.to);
+    }
+}
+void restore() {
+    if (!g_on) return;
+    g_on = false;
+    if (g_was.from && g_was.to) vh::invoke<void>(kSet, g_was.from, g_was.to, g_was.mix, FALSE);
+    logf("meteo rendue");
+}
+}  // namespace weather
+
 // Nuit pendant le mode (horloge figee), heure d'avant rendue a la fin.
 void setNight(bool on) {
-    const int hour = C.nightHour < 0 && g_blackout ? 0 : C.nightHour;  // un blackout en plein jour ne se verrait pas
+    if (on) weather::hold();
+    else weather::restore();
+    const int hour = g_mapHour >= 0 ? g_mapHour : C.nightHour < 0 && g_blackout ? 0 : C.nightHour;  // un blackout en plein jour ne se verrait pas
     if (on) {
         if (hour < 0) return;
         if (g_savedHour < 0) {
@@ -3173,6 +3274,34 @@ bool giveStartGun(const Ped& p) {
 
 // ---- a-coups ----
 // Les 20 premieres secondes de jeu : combien d'images de plus de 60 ms, et quand. Ecrit une fois dans le journal.
+// Ce que le mod coute au jeu : une ligne par minute de partie.
+namespace cost {
+double g_sum = 0, g_worst = 0, g_frameWorst = 0;
+int g_n = 0, g_slow = 0;
+LONGLONG g_start = 0;
+uint64_t g_since = 0;
+double ms(LONGLONG a, LONGLONG b) {
+    static const LONGLONG f = [] { LARGE_INTEGER q; QueryPerformanceFrequency(&q); return q.QuadPart; }();
+    return double(b - a) * 1000.0 / double(f);
+}
+LONGLONG tick() { LARGE_INTEGER q; QueryPerformanceCounter(&q); return q.QuadPart; }
+void begin() {
+    const LONGLONG q = tick();
+    if (g_start) g_frameWorst = std::max(g_frameWorst, ms(g_start, q));
+    g_start = q;
+}
+void end(uint64_t t) {
+    if (!playing()) { g_since = 0, g_n = g_slow = 0, g_sum = g_worst = g_frameWorst = 0; return; }
+    if (!g_since) g_since = t;
+    const double d = ms(g_start, tick());
+    g_sum += d, ++g_n, g_slow += d > 5.0, g_worst = std::max(g_worst, d);
+    if (t - g_since < 60000) return;
+    logf("temps du mod : %.2f ms par image, le pire %.1f ms, %d images sur %d au-dessus de 5 ms ; %.0f images/s, la plus longue %.0f ms",
+         g_sum / g_n, g_worst, g_slow, g_n, g_n * 1000.0 / double(t - g_since), g_frameWorst);
+    g_since = t, g_n = g_slow = 0, g_sum = g_worst = g_frameWorst = 0;
+}
+}  // namespace cost
+
 namespace hitch {
 uint64_t g_from = 0;
 LONGLONG g_last = 0;
@@ -3315,6 +3444,10 @@ void startMode(int zone) {
         const uint64_t startedAt = now();
         if (!sky::is(z)) cine::begin(z);  // rien a survoler autour de la carte du ciel
         g_cover = !cine::on();
+        const theatre::Ambience air = theatre::ambience(z.map);
+        g_mapHour = air.hour, g_mapWeather = air.weather;
+        if (g_mapHour >= 7 && g_mapHour <= 19) g_blackout = false;  // carte de jour : tout reste allume
+        if (g_mapHour >= 0) logf("carte : %02d:00 et meteo %s, demandes par map.ini", g_mapHour, g_mapWeather.empty() ? "du jeu" : g_mapWeather.c_str());
         setNight(true);  // pendant le noir du debut : l'heure ne change pas a l'ecran
         logf("blackout : %s", g_blackout ? "demande" : "non demande (option BLACKOUT du menu sur Non)");
         blackout::set(g_blackout);
@@ -3370,6 +3503,7 @@ void startMode(int zone) {
         punch::begin();
         progress::set(progress::SPOTS, 0.f, T("Places des machines \xC3\xA0 atouts", "Perk machine places"));
         perks::begin();
+        drops::begin();
         progress::set(progress::GUNS, 0.f, T("Tes armes", "Your weapons"));
         p = me();
         saveWeapons(p);
@@ -3437,6 +3571,7 @@ void stopMode(const char* why) {
         boxw::end();
         punch::end();
         perks::end();
+        drops::end();
         zanim::end();
         deleteAllZombies();
         for (const ZModel& m : g_models) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m.key);
@@ -3468,6 +3603,7 @@ void stopMode(const char* why) {
         boxw::release();
         punch::release();
         perks::release();
+        drops::release();
         zanim::release();
         g_loading = false;
         g_zone = -1;
@@ -3601,7 +3737,7 @@ bool g_menuOpen = false;
 int g_page = 0;  // voir enum Page
 bool g_typing = false;  // saisie au clavier (code, pseudo)
 std::string g_typed;
-enum Page { P_MAIN = 0, P_SHOP = 1, P_MAP = 2, P_BONUS = 5, P_LOBBY = 6, P_JOIN = 7, P_SETTINGS = 8, P_NICK = 9, P_CUSTOM = 10 };
+enum Page { P_MAIN = 0, P_SHOP = 1, P_MAP = 2, P_LOBBY = 6, P_JOIN = 7, P_SETTINGS = 8, P_NICK = 9, P_CUSTOM = 10 };
 enum TypeFor { TY_NONE, TY_CODE, TY_NICK };
 int g_typeFor = TY_NONE;
 int g_scroll = 0;
@@ -3736,8 +3872,7 @@ void refreshBoxWeapons() {
         logf("vrais modeles : echec du rendu (code %lu), images conservees", code);
         return;
     }
-    showNotification(g_en ? "Mystery box: the real weapon models are ready"
-                          : "Bo\xC3\xAEte myst\xC3\xA8re : les vrais mod\xC3\xA8les des armes sont pr\xC3\xAAts");
+    showNotification(T("Bo\xC3\xAEte myst\xC3\xA8re : les vrais mod\xC3\xA8les des armes sont pr\xC3\xAAts", "Mystery box: the real weapon models are ready"));
     if (running() && g_btex.ok) {
         // ViceHook libere les anciens identifiants en differe. Ne pas reutiliser leur cache.
         for (int id : g_btex.wep) releaseTex(id);
@@ -3866,7 +4001,7 @@ std::vector<Row> rows() {
                              guest ? T("C'est l'h\xC3\xB4te qui choisit la carte.", "The host picks the map.")
                                    : T("Les cartes que tu as mises dans ZombieMode\\custom map.", "The maps you put in ZombieMode\\custom map.")});
             const bool dark = guest ? coop::g_mapDark : C.blackout;
-            r.push_back({"BLACKOUT", dark ? T("Oui", "On") : T("Non", "Off"), !guest, [] { coop::toggleBlackout(); },
+            r.push_back({T("BLACKOUT", "BLACKOUT"), dark ? T("Oui", "On") : T("Non", "Off"), !guest, [] { coop::toggleBlackout(); },
                          guest ? std::function<void(int)>() : [](int) { coop::toggleBlackout(); },
                          guest              ? T("C'est l'h\xC3\xB4te qui choisit.", "The host decides.")
                          : blackout::full() ? T("Toutes les lumi\xC3\xA8res de la carte sont coup\xC3\xA9" "es.", "Every light on the map is out.")
@@ -3893,8 +4028,6 @@ std::vector<Row> rows() {
                 if (sky::on())
                     r.push_back({T("LUMI\xC3\x88RE DE LA SALLE", "ROOM LIGHT"), sky::lightValue(), true, [] { sky::nextLight(); }, nullptr,
                                  T("Choisis la luminosit\xC3\xA9 qui te va.", "Pick the brightness you like.")});
-                r.push_back({T("MES BONUS", "POWER-UPS"), bonusCount() ? std::to_string(bonusCount()) : "", true, [] { go(P_BONUS); }, nullptr,
-                             T("Les bonus laiss\xC3\xA9s par les zombies.", "Power-ups dropped by zombies.")});
             }
             if (g_phase == Phase::Preparing) r.push_back({T("PR\xC3\x89PARATION\xE2\x80\xA6", "PREPARING\xE2\x80\xA6"), "", false, nullptr});
             if (g_phase != Phase::Stopping && g_phase != Phase::Preparing) {
@@ -3950,21 +4083,13 @@ std::vector<Row> rows() {
         };
         r.push_back({T("PERSONNAGE", "CHARACTER"), g_lead ? "Jason" : "Lucia", !running(), [toggleLead] { toggleLead(1); }, toggleLead,
                      T("Le corps que les autres voient en coop.", "The body the other players see in co-op.")});
-        r.push_back({T("LANGUE", "LANGUAGE"), g_en ? "English" : "Fran\xC3\xA7" "ais", true, [] { g_en = !g_en; saveLanguage(); },
-                     [](int) { g_en = !g_en; saveLanguage(); }});
+        r.push_back({T("LANGUE", "LANGUAGE"), languageName(), true, [] { nextLanguage(1); }, [](int d) { nextLanguage(d < 0 ? -1 : 1); },
+                     T("Pour en ajouter une : ZombieMode\\lang.", "To add one: ZombieMode\\lang.")});
         r.push_back({T("D\xC3\x89G\xC3\x82TS AFFICH\xC3\x89S", "DAMAGE NUMBERS"), C.damageNumbers ? T("Oui", "On") : T("Non", "Off"), true,
                      [] { toggleDamageNumbers(); }, [](int) { toggleDamageNumbers(); },
                      T("Les d\xC3\xA9g\xC3\xA2ts \xC3\xA0 c\xC3\xB4t\xC3\xA9 du zombie touch\xC3\xA9.", "The damage you deal, next to the zombie you hit.")});
         r.push_back({T("COPIER MA POSITION", "COPY MY POSITION"), "", true, [] { copyPosition(); }, nullptr,
                      T("Pour ajouter une zone dans zones.txt.", "To add a zone to zones.txt.")});
-        r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
-    } else if (g_page == P_BONUS) {
-        for (int b = 0; b < B_COUNT; ++b) {
-            if (g_bonusInv[b] <= 0) continue;
-            const std::string dur = kBonus[b].ms > 0 ? fmt("%.0f s", kBonus[b].ms / 1000.0) : std::string(T("imm\xC3\xA9" "diat", "instant"));
-            r.push_back({fmt("%s  x%d", bonusName(b), g_bonusInv[b]), dur, playing(), [b] { useBonus(b); }});
-        }
-        if (r.empty()) r.push_back({T("Aucun bonus pour l'instant", "No power-ups yet"), "", false, nullptr});
         r.push_back({T("RETOUR", "BACK"), "", true, [] { go(P_MAIN); }});
     } else if (g_page == P_CUSTOM) {
         for (const int i : mapsOn(P_CUSTOM))
@@ -4064,7 +4189,7 @@ void bracket(float x, float y, float w, float h, uint32_t c) {
 // ---------------------------------------------------------------------------------------------------------------
 namespace ui {
 enum Tex { BG, LOGO, BRUSH, BRUSH_DARK, BAND, EMBER, GRAD_H, GRAD_V, GRAD_UP, VIGNETTE, BLOOD, MAP, PANEL, GO_EN, GO_FR,
-           ICON0, ICON1, ICON2, ICON3, PERK0, PERK3 = PERK0 + 3, DIGIT0, DIGIT_O0 = DIGIT0 + 10, DMG0 = DIGIT_O0 + 10, DMG_C0 = DMG0 + 10, TEX_COUNT = DMG_C0 + 10 };
+           ICON0, ICON1, ICON2, ICON3, PERK0, PERK3 = PERK0 + 3, DIGIT0, DIGIT_O0 = DIGIT0 + 10, DMG0 = DIGIT_O0 + 10, DMG_C0 = DMG0 + 10, HALO = DMG_C0 + 10, TEX_COUNT };
 int g_tex[TEX_COUNT];
 bool g_loaded = false;
 // fonts : 6 Bahnschrift light condensed, 7 semi-bold condensed, 8 Segoe UI black, 9 Ink Free, 10 regular condensed
@@ -4120,6 +4245,7 @@ void load() {
         g_tex[DMG0 + d] = createTexture(fmt("ZombieMode\\ui\\dmg_%d.png", d).c_str());
         g_tex[DMG_C0 + d] = createTexture(fmt("ZombieMode\\ui\\dmg_c_%d.png", d).c_str());
     }
+    g_tex[HALO] = createTexture("ZombieMode\\ui\\halo.png");
     preloadTex(g_tex, TEX_COUNT);
     logf("interface : %s, textes %s", g_tex[BG] >= 0 ? "images chargees" : "IMAGES ABSENTES (ZombieMode\\ui)",
          g_textEx ? "avec espacement (ancien ViceHook du mod)" : g_widthFont ? "avec espacement" : "sans espacement (VISE ou ViceHook ancien)");
@@ -4223,10 +4349,7 @@ float width(const std::string& s, float size, int font, float track = 0.f) {
     for (unsigned char ch : s) n += (ch & 0xC0) != 0x80;
     return float(n) * size * kAsp * (0.48f + track);
 }
-std::string upper(std::string s) {
-    for (char& c : s) c = char(toupper(uint8_t(c)));
-    return s;
-}
+std::string upper(const std::string& s) { return lang::upper(s); }
 bool g_still = false;  // captures hors du jeu : animations finies
 float ease(float t) {
     if (g_still) return 1.f;
@@ -4362,7 +4485,7 @@ void drawMenu() {
         const float rx = 0.945f;
         const std::string nick = g_nick.empty() ? std::string(T("JOUEUR", "PLAYER")) : upper(g_nick);
         text(nick, rx, 0.05f, 0.03f, withAlpha(kBone, open), 2, F_SBCOND, 0.05f, true);
-        text(std::string(g_lead ? "JASON" : "LUCIA") + "   \xC2\xB7   " + (host ? T("H\xC3\x94TE", "HOST") : guest ? T("INVIT\xC3\x89", "GUEST") : "SOLO"),
+        text(std::string(g_lead ? "JASON" : "LUCIA") + "   \xC2\xB7   " + (host ? T("H\xC3\x94TE", "HOST") : guest ? T("INVIT\xC3\x89", "GUEST") : T("SOLO", "SOLO")),
              rx, 0.086f, 0.016f, withAlpha(0xC9A79FFF, 0.85f * open), 2, F_RCOND, 0.18f);
         text(fmt("v%s", kVersion), rx, 0.112f, 0.013f, withAlpha(0x8A8378FF, open), 2, F_LCOND, 0.12f);
         vline(rx + 0.008f, 0.05f, 0.075f, withAlpha(kBlood, open), 0.0018f);
@@ -4372,7 +4495,6 @@ void drawMenu() {
     const char* page = g_page == P_SHOP       ? T("BOUTIQUE", "SHOP")
                        : g_page == P_MAP      ? T("CARTE", "MAP SELECT")
                        : g_page == P_CUSTOM   ? T("CARTE PERSO", "CUSTOM MAP")
-                       : g_page == P_BONUS    ? T("MES BONUS", "POWER-UPS")
                        : g_page == P_LOBBY    ? T("PARAM\xC3\x88TRES DU LOBBY", "LOBBY SETTINGS")
                        : g_page == P_JOIN     ? T("REJOINDRE UNE PARTIE", "JOIN A LOBBY")
                        : g_page == P_SETTINGS ? T("PARAM\xC3\x88TRES", "SETTINGS")
@@ -4644,7 +4766,7 @@ void drawHud() {
         if (g_phase == Phase::Wave) {
             const int left = g_toSpawn + aliveCount();
             drawRect(lx - 0.008f, y2 + 0.004f, 0.0018f, 0.02f, special ? kOrange : kRed);
-            text(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : "%d ZOMBIE%s", left, left > 1 ? "S" : ""), lx, y2, 0.022f, kBone, 0, F_SBCOND,
+            text(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : T("%d ZOMBIE%s", "%d ZOMBIE%s"), left, left > 1 ? "S" : ""), lx, y2, 0.022f, kBone, 0, F_SBCOND,
                  0.12f, true);
             if (special) text(upper(specialName(tierOf(g_round))), lx, y2 + 0.028f, 0.016f, kOrange, 0, F_SBCOND, 0.2f, true);
         } else if (g_phase == Phase::Intermission) {
@@ -4674,15 +4796,13 @@ void drawHud() {
 
     if (playing()) perks::drawHud(t);
 
-    // Bonus gagne : annonce au centre, avec son icone
+    // Bonus ramasse : annonce au centre, avec son icone
     if (const float a = fade(g_bonusFxAt, 180, 2200, 700); a > 0.f) {
         const float pop = 1.f + 0.25f * std::max(0.f, 1.f - float(t - g_bonusFxAt) / 220.f);
         const float is = 0.075f * pop;
         img(BAND, 0.33f, 0.6f, 0.34f, 0.1f, 0.95f * a);
         img(ICON0 + g_bonusFx, 0.5f - is * kAsp * 0.5f, 0.53f - (pop - 1.f) * 0.03f, is * kAsp, is, a);
         text(upper(bonusName(g_bonusFx)), 0.5f, 0.612f, 0.036f, withAlpha(kBone, a), 1, F_SBCOND, 0.06f, true);
-        text(fmt(T("F4  \xE2\x80\xBA  MES BONUS  (%d)", "F4  \xE2\x80\xBA  MY POWER-UPS  (%d)"), g_bonusInv[g_bonusFx]), 0.5f, 0.66f, 0.014f,
-             withAlpha(0xC9BFAEFFu, a), 1, F_RCOND, 0.2f);
     }
     // Bonus en cours : icones en bas au centre, qui clignotent a la fin
     {
@@ -4730,7 +4850,9 @@ void drawHud() {
         img(BLOOD, 0, 0, 1, 1, 0.55f * a);
         const int go = g_en ? GO_EN : GO_FR;
         const float gw = g_en ? 0.42f : 0.56f;
-        img(go, 0.5f - gw * 0.5f, 0.2f - (1.f - a2) * 0.02f, gw, 0, a2);
+        const std::string over = T("PARTIE TERMIN\xC3\x89" "E", "GAME OVER");  // les images n'existent qu'en anglais et en francais
+        if (over == "GAME OVER" || !g_en) img(go, 0.5f - gw * 0.5f, 0.2f - (1.f - a2) * 0.02f, gw, 0, a2);
+        else text(over, 0.5f, 0.23f - (1.f - a2) * 0.02f, 0.13f, withAlpha(0xC8141EFFu, a2), 1, F_SBCOND, 0.04f, true);
         if (!g_overWhy.empty()) text(upper(g_overWhy), 0.5f, 0.43f, 0.02f, withAlpha(kOrange, a2), 1, F_SBCOND, 0.3f, true);
         // trois chiffres
         const float sy = 0.5f, cw = 0.16f;
@@ -4861,6 +4983,7 @@ void handleKeys() {
         }
         if (int(k) == C.openKey) {
             g_menuOpen = !g_menuOpen;
+            if (g_menuOpen) refreshLanguage();
             if (g_menuOpen) theatre::scan();  // une carte ajoutee pendant que le jeu tourne apparait tout de suite
             g_menuAt = now();
             play(S_MOVE);
@@ -5370,7 +5493,9 @@ void roundCash(int bonus) {
     g_endBonus = bonus;
     play(S_ROUND_END);
     g_cash = bonus;
-    if (g_special) gainBonus(B_AMMO);  // manche speciale : toujours des munitions max, pour chaque joueur
+    if (!g_special) return;  // manche speciale : toujours des munitions max, pour chaque joueur
+    if (g_haveDeath) drops::spawn(B_AMMO, g_lastDeath);
+    else useBonus(B_AMMO);
 }
 
 void applyPhase(const std::vector<uint8_t>& msg) {
@@ -5472,7 +5597,7 @@ void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos
         const Ped& p = z.ped;
         ally::join(p);
         ally::against(me());
-        vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, TRUE);
+        vh::invoke<void>(id::SET_ENTITY_VISIBLE, p, zanim::bury(z) ? FALSE : TRUE);
         vh::invoke<void>(id::SET_ENTITY_AS_MISSION_ENTITY, p, TRUE, TRUE);
         vh::invoke<void>(id::SET_ENTITY_MAX_HEALTH, p, kBuf);
         setHealth(p, kBuf);
@@ -5500,9 +5625,12 @@ void killCopy(uint16_t zid, int killer, int reward, bool head, bool nuke) {
         ++g_kills;
         g_money += reward;
         popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
-        if (!nuke && playing()) maybeDropBonus();
     }
     Zombie* z = byZid(zid);
+    if (z && exists(z->ped)) {
+        g_lastDeath = coords(z->ped), g_haveDeath = true;
+        if (killer == mySlot() && !nuke && playing()) maybeDropBonus(g_lastDeath);
+    }
     if (!z) {
         g_deadEarly.push_back(zid);
         return;
@@ -5622,7 +5750,7 @@ void updateCopies() {
                 z.engaged = true;
                 z.nextTask = t + 2500;
             }
-        } else if (!z.hitAt) {  // sinon il joue son attaque (zanims.h)
+        } else if (!z.hitAt && !z.rise) {  // sinon il joue son attaque ou sort du sol (zanims.h)
             if (z.engaged) {
                 vh::invoke<void>(id::CLEAR_PED_TASKS_IMMEDIATELY, z.ped, FALSE, FALSE);
                 z.engaged = false;
@@ -6176,6 +6304,7 @@ void drawTeam() {
 #include "box3d_game.h"
 #include "punch.h"
 #include "perks.h"
+#include "drops.h"
 #include "skymap.h"
 #include "theatre_shop.h"
 #include "zanims.h"
@@ -6261,12 +6390,14 @@ void mainFiber() {
     blackout::recover();
     punch::recover();
     perks::recover();
+    drops::recover();
     sky::recover();
     boxw::recover();  // rechargement en pleine partie : retire la boite restee, rend les modeles
     realmodels::start();  // deja fait par ViceHookOnLoad, sauf avec un ViceHook.dll sans cet appel
     uint64_t nextWanted = 0, nextZombies = 0, nextSweep = 0, nextTraffic = 0;
     bool sweepDue = false;
     while (true) {
+        cost::begin();
         refreshBoxWeapons();
         handleKeys();
         const uint64_t t = now();
@@ -6390,6 +6521,7 @@ void mainFiber() {
             drawMenu();
             blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
         }
+        cost::end(t);
         WAIT(0);
     }
 }

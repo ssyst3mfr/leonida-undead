@@ -20,7 +20,7 @@
 | Clé | Défaut | Rôle |
 |---|---|---|
 | `[keys] menu` | `115` | Touche du menu, code de touche Windows (115 = F4) |
-| `[game] language` | `en` | `en` anglais, `fr` français — aussi depuis le menu F4 (**Paramètres** → **Langue**), sans relancer |
+| `[game] language` | `en` | `en` anglais, `fr` français, `pt-BR` portugais du Brésil, ou le nom d'un fichier de `ZombieMode\lang` — aussi depuis le menu F4 (**Paramètres** → **Langue**), sans relancer |
 | `[world] clear_radius` | `300` | Rayon (m) vidé des PNJ |
 | `[world] vehicle_radius` | `1500` | Rayon (m) vidé des véhicules |
 | `[game] start_money` | `500` | Argent de départ |
@@ -35,6 +35,17 @@
 apparaissent à 20–30 m de toi) ou `medium` (14–22 m) ; `easy` si elle manque. Quand tu viens d'une version plus ancienne,
 les deux cartes de la v1.5.0 sont ajoutées une fois à la fin de ton fichier ; tes zones restent. Le bouton
 **Copier ma position** du menu copie ta position actuelle (`x, y, z, cap`) dans le presse-papiers.
+
+## Traduire le mod
+
+Les textes sont dans `mods\ZombieMode\lang\`, un fichier texte par langue, modifiable par tout le monde :
+
+1. Copie `_english.txt` et donne à la copie le nom de ta langue, par exemple `es.txt`.
+2. Écris ton texte après chaque signe `=`. Garde `%s`, `%d` et `%.0f`, dans le même ordre. Une ligne vide reste en anglais.
+3. En jeu : **F4** → **Paramètres** → **Langue**. Le fichier est relu à chaque ouverture du menu.
+
+Une mise à jour remplace les fichiers livrés avec le mod : garde tes changements sous un autre nom. Pour partager ta
+traduction, envoie le fichier dans une [issue](https://github.com/ssyst3mfr/leonida-undead/issues).
 
 ## Sons
 

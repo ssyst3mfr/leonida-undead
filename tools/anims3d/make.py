@@ -4,7 +4,7 @@ import zcd
 HOST = 'gameplay@melee@unarmed@arcade@zombie@standard@attack'
 SKIP = re.compile('Toe[12]0|Acromion|Scapula|Collarbone')  # the game's own clips leave them to the game
 b = json.load(open(sys.argv[1])); clips = []
-for clip, action in (('undead_walk', 'Zombie_Walk'), ('undead_run', 'Zombie_Run'), ('undead_attack', 'Zombie_Attack')):
+for clip, action in (('undead_walk', 'Zombie_Walk'), ('undead_run', 'Zombie_Run'), ('undead_attack', 'Zombie_Attack'), ('undead_rise', 'Zombie_Rise')):
     a = b[action]; rot = {k: v for k, v in a['rot'].items() if not SKIP.search(k)}
     rot['SKEL_ROOT'] = [[-y, x, w, -z] for x, y, z, w in rot['SKEL_ROOT']]  # half a turn: the body rests facing -Y, a ped walks to +Y
     clips.append((clip, 30, zcd.ped_tracks(rot, [[-x, -y, z] for x, y, z in a['root']])))

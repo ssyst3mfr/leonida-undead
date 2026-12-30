@@ -605,4 +605,4 @@ if (require.main === module) {
   fs.mkdirSync(out, { recursive: true });
   process.exitCode = make(ws, dir, template, out, punch === 'punch').length === ws.length ? 0 : 1;
 }
-module.exports = { PUNCH_ONLY, punchColor, paint, inflate, make, current, fileName, joaat, murmur64, bc7, tile, readTemplate, build, encode, shrink, readPng };
+module.exports = { PUNCH_ONLY, punchColor, paint, inflate, make, current, fileName, joaat, murmur64, bc7, tile, makeTexture, readTemplate, build, encode, shrink, readPng };

@@ -16,8 +16,8 @@ constexpr uint64_t kExists = 0xF280EAF2AC80BB34ull, kRequest = 0xCDE06B4B579D5D5
 constexpr uint64_t kPlay = 0xB818030E885E113Aull, kPlaying = 0x593B6EB7211B62A3ull, kSpeed = 0x5ACC207E04945AEFull, kPadShake = 0xECA72F2AB74C7793ull;
 
 struct Clip { uint32_t hash; float seconds, speed; };  // speed : m/s du clip a sa cadence normale
-constexpr Clip kClips[] = {{0, 0, 0}, {0x914ACB39u, 68 / 30.f, 1.10f}, {0x429B008Eu, 22 / 30.f, 3.20f}, {0x44DF08F2u, 1.4f, 0.f}};
-enum { NONE, WALK, RUN, ATTACK };
+constexpr Clip kClips[] = {{0, 0, 0}, {0x914ACB39u, 68 / 30.f, 1.10f}, {0x429B008Eu, 22 / 30.f, 3.20f}, {0x44DF08F2u, 1.4f, 0.f}, {0xD2581CEEu, 2.6f, 0.f}};
+enum { NONE, WALK, RUN, ATTACK, RISE };
 
 box3d::load::Swap g_swap;
 bool g_on = false, g_react = false;
@@ -125,10 +125,12 @@ void stop(Zombie& z) {
     if (z.anim && exists(z.ped)) vh::invoke<void>(id::CLEAR_PED_SECONDARY_TASK, z.ped);
     z.anim = NONE;
 }
+void surface(Zombie& z);
 void giveUp() {
     logf("animations des zombies : le jeu ne les joue pas (%d refus) ; son combat revient", g_miss);
     g_on = false;
     for (Zombie& z : g_z) {
+        if (z.rise) surface(z);
         if (z.dead) continue;
         stop(z);
         z.hitAt = 0, z.engaged = false, z.nextTask = 0;
@@ -169,7 +171,8 @@ void move(Zombie& z, uint64_t t) {
     }
     const float rate = cadence(want, z.speed);
     if (want == z.anim && (z.rate > 0.f ? std::fabs(rate / z.rate - 1.f) < 0.15f || t - z.animSet < 300 : false)) return;
-    z.phase = z.anim ? phaseOf(z, t) : frand(0.f, 1.f);
+    z.phase = z.anim ? phaseOf(z, t) : z.fresh ? 0.f : frand(0.f, 1.f);  // sorti du sol : la sortie finit sur la premiere image de la marche
+    z.fresh = false;
     z.anim = want, z.rate = rate, z.animSet = t, z.checkAt = t + 500;
     play(z.ped, params(kDict, kClips[want].hash, z.phase, rate, kNoMover, 0.2f, 0.2f, -1, 1, 1));
 }
@@ -231,13 +234,84 @@ void strike(Zombie& z, uint64_t t) {
     play(z.ped, params(kDict, kClips[ATTACK].hash, 0.f, 1.f, 0, 0.12f, 0.2f, -1, 0, 0));
 }
 
+// --- sortie du sol, a l'apparition ---
+// Le corps du jeu reste debout a sa place ; seul le squelette descend de 1,8 m puis rampe dehors. La terre est un effet du jeu
+// (dictionnaire ent_core_amb, toujours charge) lance en boucle puis arrete : il ne peut donc pas rester apres le zombie.
+constexpr uint64_t kFxAsset = 0x3DCB22ED5EF24F80ull, kFxLoopAt = 0x98DF1D7AC33CD18Cull, kFxStop = 0xF774ECC4DD68F0C5ull, kFxExists = 0x9E1770D5622A500Aull;
+constexpr uint64_t kLegIk = 0x900601423C690A47ull;  // (ped, mode) : 0 sans, 2 complet
+constexpr uint32_t kCoreAmb = 0x416E9243u, kSoil = 0x02A5B3F8u;  // ent_core_amb, ent_amb_soil_uprooted
+constexpr uint64_t kRiseMs = 2550, kDustFrom = 100, kDustTo = 1300;
+constexpr float kHole = 0.55f;  // le trou est derriere lui : il rampe jusqu'a sa place
+
+bool bury(Zombie& z) {
+    if (z.species >= 0 || !g_on) return false;
+    z.rise = 1, z.shown = false;
+    return true;
+}
+void endDust(Zombie& z) {
+    if (z.dust && vh::invoke<bool>(kFxExists, z.dust)) vh::invoke<void>(kFxStop, z.dust, FALSE);
+    z.dust = 0;
+}
+void show(Zombie& z) {
+    if (!z.shown && exists(z.ped)) vh::invoke<void>(id::SET_ENTITY_VISIBLE, z.ped, TRUE);
+    z.shown = true;
+}
+void surface(Zombie& z) {  // sorti, ou coupe en route
+    endDust(z);
+    show(z);
+    if (z.rise == 2 && exists(z.ped)) vh::invoke<void>(kLegIk, z.ped, 2);
+    const uint64_t t = now();
+    z.rise = 0, z.nextTask = 0, z.chasedAt = 0, z.speed = 0.f, z.fresh = true;
+    z.nextHit = t + 300, z.lastMove = t;
+}
+void rise(Zombie& z, uint64_t t) {
+    static int logs = 0;
+    if (z.rise == 1) {
+        if (z.copy) {  // invite : un zombie deja en marche chez l'hote (partie rejointe en route) ne ressort pas du sol
+            if (z.track.empty() && t - z.born < 500) return;
+            if (!z.track.empty() && sync::len(z.track.newest().vel) > 0.4f) return surface(z);
+        }
+        vh::invoke<void>(kLegIk, z.ped, 0);  // les pieds ne cherchent pas le sol
+        play(z.ped, params(kDict, kClips[RISE].hash, 0.f, 1.f, 0, 0.f, 0.25f, -1, 0, 0));
+        z.rise = 2, z.riseAt = t, z.checked = false;
+        return;
+    }
+    const uint64_t e = t - z.riseAt;
+    if (!z.checked && e >= 60) {  // cache tant que le clip n'a pas pris : sinon on le verrait debout une image
+        const bool ok = playing(z.ped, RISE);
+        if (ok || e >= 400) {
+            z.checked = true;
+            if (++logs <= 12) logf("sortie du sol : ennemi %u, clip %s apres %llu ms", unsigned(z.zid), ok ? "joue" : "refuse", static_cast<unsigned long long>(e));
+            if (!ok) return surface(z);
+            show(z);
+        }
+    }
+    if (!z.dust && e >= kDustFrom && e < kDustTo && z.checked) {
+        const Vector3 at = coords(z.ped);
+        const float h = vh::invoke<float>(id::GET_ENTITY_HEADING, z.ped);
+        const Vector3 hole{at.x + std::sin(h) * kHole, at.y - std::cos(h) * kHole, at.z - 0.93f};
+        vh::invoke<void>(kFxAsset, kCoreAmb);
+        z.dust = vh::invoke<int>(kFxLoopAt, kSoil, hole, Vector3{}, 1.f, FALSE, FALSE, FALSE, TRUE, 0);
+        static int seenFx = 0;
+        if (++seenFx <= 3) logf("sortie du sol : effet de terre %d", z.dust);
+        if (!z.dust) z.dust = -1;  // refuse : ne pas redemander a chaque image
+    }
+    if (z.dust && e >= kDustTo) endDust(z);
+    if (e >= kRiseMs || (z.checked && vh::invoke<bool>(id::IS_PED_RAGDOLL, z.ped))) surface(z);
+}
+
 void frame(uint64_t t) {  // principale, chaque image
     if (!g_on) return;
     for (Zombie& z : g_z) {
         if (z.species >= 0) continue;
         if (z.dead || z.frozen || !exists(z.ped)) {
+            if (z.rise) surface(z);
             stop(z);
             z.hitAt = 0;
+            continue;
+        }
+        if (z.rise) {
+            rise(z, t);
             continue;
         }
         if (z.hitAt || t >= z.nextHit) {

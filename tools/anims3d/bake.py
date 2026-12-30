@@ -1,5 +1,5 @@
 """blender -b zombie-anims.blend --python bake.py -- <body.glb from SixNG> <out.json>
-Poses of the three actions as the game stores them: each bone's rotation relative to its parent, the root in model space.
+Poses of the four actions as the game stores them: each bone's rotation relative to its parent, the root in model space.
 Checked on one of the game's own walks taken through the same path: 0.04 degrees at most."""
 import bpy, json, struct, sys
 from mathutils import Matrix, Quaternion, Vector
@@ -22,7 +22,7 @@ def native(i):
 
 rig = bpy.data.objects['Zombie_Rig']; res = {}
 bones = [x.name for x in rig.data.bones if x.name.startswith('SKEL_') and x.name in idx]; rest = {x: C @ native(idx[x]) for x in bones}
-for name in ('Zombie_Walk', 'Zombie_Run', 'Zombie_Attack'):
+for name in ('Zombie_Walk', 'Zombie_Run', 'Zombie_Attack', 'Zombie_Rise'):
     a = bpy.data.actions[name]; rig.animation_data.action = a
     if a.slots: rig.animation_data.action_slot = a.slots[0]
     rot = {x: [] for x in bones}; pos = []

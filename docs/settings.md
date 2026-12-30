@@ -20,7 +20,7 @@
 | Key | Default | Meaning |
 |---|---|---|
 | `[keys] menu` | `115` | Menu key, Windows virtual-key code (115 = F4) |
-| `[game] language` | `en` | `en` English, `fr` French — also switchable live from the F4 menu (**Settings** → **Language**) |
+| `[game] language` | `en` | `en` English, `fr` French, `pt-BR` Brazilian Portuguese, or the name of any file in `ZombieMode\lang` — also switchable live from the F4 menu (**Settings** → **Language**) |
 | `[world] clear_radius` | `300` | Radius (m) cleared of NPCs |
 | `[world] vehicle_radius` | `1500` | Radius (m) cleared of vehicles |
 | `[game] start_money` | `500` | Starting money |
@@ -35,6 +35,17 @@
 spawn 20–30 m from you) or `medium` (14–22 m); `easy` if missing. When you update from an older version, the two maps added
 in v1.5.0 are written at the end of your file once; your own zones stay. **Copy my position** in the
 menu copies your current `x, y, z, heading` to the clipboard.
+
+## Translate the mod
+
+The texts are in `mods\ZombieMode\lang\`, one text file per language, open to everyone:
+
+1. Copy `_english.txt` and name the copy after your language, for example `es.txt`.
+2. Write your text after each `=` sign. Keep `%s`, `%d` and `%.0f` in the same order. An empty line stays in English.
+3. In the game: **F4** → **Settings** → **Language**. The file is read again each time you open the menu.
+
+An update replaces the files that come with the mod: save your changes under another name. To share your translation, send
+the file in an [issue](https://github.com/ssyst3mfr/leonida-undead/issues).
 
 ## Sounds
 

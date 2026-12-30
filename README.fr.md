@@ -53,7 +53,7 @@ Dépense ton argent à la boutique, améliore tes armes, ou tente la **boîte my
 | **Double&nbsp;Tap** | 2&nbsp;000&nbsp;$ | Dégâts ×1,5 |
 | **Quick&nbsp;Revive** | 1&nbsp;500&nbsp;$ | Une deuxième vie en solo, des équipiers relevés plus vite en coop |
 
-Les zombies laissent aussi des **bonus** : Mort instantanée, Points doublés, Munitions max et Nuke. Garde-les pour le pire moment.
+Les zombies laissent aussi des **bonus** : Mort instantanée, Points doublés, Munitions max et Nuke. Ils flottent là où le zombie est tombé : passe dedans, ça part tout de suite.
 
 ## Puis les lumières s'éteignent
 

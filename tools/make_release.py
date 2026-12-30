@@ -6,6 +6,9 @@
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
 import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import make_lang
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 USER_MODEL_TAG = b'leonida-undead:user-model'  # marqueur PNG ecrit par tools\box-render\render.js --models
 OUR_SOUNDS = {
@@ -133,6 +136,7 @@ def stage_models(folder, files, dst):
 
 # machines et salle de test ; le nom et le look des machines sont d'une autre licence : dans le zip, jamais dans le depot
 EXTRA3D = [('punch3d', ['undead_punch.zdr'])] + [('perks3d', ['undead_perk_%s.zdr' % n for n in ('juggernog', 'speedcola', 'doubletap', 'quickrevive')])] + \
+          [('bonus3d', ['undead_bonus_%s.zdr' % n for n in ('mort', 'double', 'munitions', 'nuke')])] + \
           [('carte3d', ['undead_map_%s.zdr' % n for n in ('dalle', 'mur4', 'mur12', 'tuyaux', 'cadre', 'pilier', 'caisses', 'lampe', 'banc')])]
 
 
@@ -179,6 +183,11 @@ def main():
     # ni rendu ni fichier des modeles du jeu de l'utilisateur (render.js --models), et toutes les images d'armes
     stage_box(boite, os.path.join(dst, 'ZombieMode', 'boite'))
     stage_box3d(BOX3D_DIR, os.path.join(dst, 'ZombieMode', 'boite3d'))
+    # langues : une traduction incomplete ou dangereuse arrete la release
+    bad = make_lang.problems()
+    if bad:
+        sys.exit('langues :\n' + '\n'.join(bad))
+    shutil.copytree(make_lang.LANG, os.path.join(dst, 'ZombieMode', 'lang'))
     # interface : images faites par tools\uibake.cpp (rien du jeu)
     shutil.copytree(os.path.join(ROOT, 'assets', 'ui'), os.path.join(dst, 'ZombieMode', 'ui'))
     # marche, course et attaque des zombies : tools\anims3d, faites par nous

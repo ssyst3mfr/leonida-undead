@@ -32,6 +32,8 @@ assets/sons/punch_tir.wav
 
 # machines : noms, logos et textures d'une autre licence, dans le zip mais jamais dans le depot
 assets/perks3d/*.zdr
+# formes recues sans auteur ni licence connus
+assets/bonus3d/*.zdr
 assets/perks3d/*.png
 assets/punch3d/*.zdr
 

@@ -104,7 +104,7 @@ from make_release import stage_extra, check_maps
 with tempfile.TemporaryDirectory() as d:
     os.makedirs(os.path.join(d, 'boite3d')), os.makedirs(os.path.join(d, 'ui'))
     stage_extra(d)
-    assert len(os.listdir(os.path.join(d, 'boite3d'))) == 14 and len(os.listdir(os.path.join(d, 'ui'))) == 4
+    assert len(os.listdir(os.path.join(d, 'boite3d'))) == 18 and len(os.listdir(os.path.join(d, 'ui'))) == 4
     assert check_maps(d) is None
     put(d, os.path.join('custom map', 'X', 'x.dat'))
     assert 'x.dat' in check_maps(d)

@@ -250,6 +250,20 @@ int find(uint32_t map) {
     for (size_t k = 0; map && k < g_zones.size(); ++k) if (g_zones[k].map == map) return int(k);
     return -1;
 }
+// map.ini, facultatif, dans le dossier de la carte : [map] hour=13 (heure imposee sur cette carte, -1 = celle du mod), weather=sunny.
+Ambience ambience(uint32_t map) {
+    Ambience a;
+    for (const Found& f : g_found) {
+        if (!map || f.hash != map) continue;
+        const std::wstring ini = f.stem.substr(0, f.stem.find_last_of(L'\\')) + L"\\map.ini";
+        wchar_t w[32] = {};
+        a.hour = std::clamp(int(GetPrivateProfileIntW(L"map", L"hour", -1, ini.c_str())), -1, 23);
+        GetPrivateProfileStringW(L"map", L"weather", L"", w, 32, ini.c_str());
+        a.weather = utf8(w);
+        break;
+    }
+    return a;
+}
 std::vector<std::string> broken() {  // dans le dossier mais pas jouables
     std::vector<std::string> r;
     for (const Found& f : g_found) if (!f.good || f.missing) r.push_back(f.name);
@@ -451,7 +465,7 @@ void release() {  // apres la suppression des objets ; attend le dechargement
 // ---- en jeu ----
 // Une porte verrouillee coupe les chemins : une salle fermee n'a donc jamais de zombies. Parmi les salles ouvertes, celle du joueur
 // et ses voisines d'abord ; hors de l'ecran si possible, sinon derriere un mur.
-bool spawn(Vector3 player, Vector3* to) {
+bool spawn(Vector3 player, Vector3* to, bool shown) {  // shown : il sort du sol, il peut donc apparaitre a l'ecran
     const uint64_t t = now();
     const V me2 = feet(player);
     const Vector3 eye{player.x, player.y, player.z + 0.7f};
@@ -466,7 +480,7 @@ bool spawn(Vector3 player, Vector3* to) {
         if (spare == SIZE_MAX || std::fabs(d - 25.f) < std::fabs(spareD - 25.f)) spare = k, spareD = d;
         if (d < 11.f || d > 50.f) continue;
         const Vector3 w = out({e.x, e.y, e.z + 1.2f});
-        if (!seen(w)) ok[0].push_back(k);
+        if (shown || !seen(w)) ok[0].push_back(k);
         else if (perks::blocked(eye, w) && !g_plan.sees(e, me2)) ok[1].push_back(k);
     }
     const std::vector<size_t>& list = ok[0].empty() ? ok[1] : ok[0];
