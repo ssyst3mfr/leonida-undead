@@ -321,7 +321,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.4.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.4.1";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
@@ -491,6 +491,19 @@ void loadConfig() {
     g_lead = towlower(lead[0]) == L'j' ? 1 : 0;
     logf("reglages: touche menu %d, rayon PNJ %.0f m, rayon vehicules %.0f m, argent de depart %d", C.openKey,
          C.clearRadius, C.vehicleRadius, C.startMoney);
+}
+
+// Nom d'une touche a montrer au joueur (celle du menu se change dans ZombieMode.ini)
+std::string keyName(int vk) {
+    if (vk >= VK_F1 && vk <= VK_F24) return fmt("F%d", vk - VK_F1 + 1);
+    if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z')) return std::string(1, char(vk));
+    if (vk == VK_PAUSE) return "Pause";
+    const UINT sc = MapVirtualKeyW(UINT(vk), MAPVK_VK_TO_VSC);
+    // Touches etendues : sans ce bit, Windows donne le nom de celle du pave numerique (Inser -> 0)
+    const bool ext = (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE || vk == VK_DIVIDE || vk == VK_NUMLOCK;
+    wchar_t w[64] = {};
+    if (sc && GetKeyNameTextW(LONG(sc << 16 | (ext ? 1u << 24 : 0u)), w, 64) > 0) return wideToUtf8(w);
+    return fmt("#%d", vk);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3549,7 +3562,7 @@ void finishStart(uint64_t startedAt) {  // worker
         dmg::g_nums.clear();
         g_overAt = g_endFxAt = g_roundFxAt = 0;
         notify(g_zones[size_t(g_zone)].map ? T("Survis le plus longtemps possible. Les armes sont aux murs.", "Survive as long as you can. The weapons are on the walls.")
-                                           : T("Survis le plus longtemps possible. F4 : boutique.", "Survive as long as you can. F4: shop."));
+                                           : fmt(T("Survis le plus longtemps possible. %s : boutique.", "Survive as long as you can. %s: shop."), keyName(C.openKey).c_str()));
         if (coop::hostGame()) coop::phaseChanged();
         if (coop::guestGame()) coop::prepared();
         logf("debut de la partie, %.1f s apres le lancement", double(now() - startedAt) / 1000.0);
