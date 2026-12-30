@@ -34,7 +34,7 @@ constexpr uint64_t kMaxClip = 0x15769D055C723003ull;         // (ped, arme) -> i
 constexpr uint64_t kProbe = 0x5CE1AA79C886F927ull;           // (de, vers, drapeaux, entite ignoree, options) -> test, reponse immediate
 constexpr uint64_t kProbeResult = 0xAEF704E212175383ull;     // (test, touche*, point*, normale*, entite*, b) -> 2 = fini
 
-// Places choisies par Theo, dans l'ordre de Id : at(x, y, z, cap), comme la boite mystere. `{}` = le mod cherche une place seul,
+// Places choisies a la main, dans l'ordre de Id : at(x, y, z, cap), comme la boite mystere. `{}` = le mod cherche une place seul,
 // contre un mur pres du depart.
 struct ZoneSpots { const char* zone; box3d::Spot spot[COUNT]; };
 const ZoneSpots kSpots[] = {

@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
     const uint16_t port = 27499;
     net::Session h, g[4];
     std::string err;
-    CHECK(h.host(port, "Theo", 0, &err), "hote : %s", err.c_str());
+    CHECK(h.host(port, "Hote", 0, &err), "hote : %s", err.c_str());
     h.dropRate = 0.2f;
     net::Invite inv{0x7F000001u, port, h.token()};
     const std::string code = net::encodeInvite(inv);
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
     if (const uint32_t vip = net::vpnIp()) {
         printf("adresse Radmin VPN : %s\n", net::ipText(vip).c_str());
         net::Session vh, vg, vt;
-        CHECK(vh.host(27496, "Theo", 0, &err), "hote VPN : %s", err.c_str());
+        CHECK(vh.host(27496, "Hote", 0, &err), "hote VPN : %s", err.c_str());
         CHECK(vg.join(net::Invite{vip, 27496, vh.token()}, "Ami", 1, &err), "invite VPN : %s", err.c_str());
         net::Invite typed;
         CHECK(net::decodeInvite(net::ipText(vip) + ":27496", &typed) && typed.token == 0, "IP:port VPN");

@@ -1,6 +1,6 @@
 # Machines à atouts
 
-Modèles 3D de `src/perks.h` (Juggernog, Speedcola, Double Tap, Quick Revive) et leurs icônes, données par Théo.
+Modèles 3D de `src/perks.h` (Juggernog, Speedcola, Double Tap, Quick Revive) et leurs icônes.
 
 1. `blender -b perk_machines.blend -P tools/perks3d/1_export.py -- <textures> <retouches> <dossier>`
    (`<retouches>` : le caisson rouge redessiné avec « Juggernog » en deux lignes)

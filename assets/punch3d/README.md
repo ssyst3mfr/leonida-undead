@@ -1,6 +1,6 @@
 # undead_punch.zdr
 
-Modèle 3D de la machine Pack a Punch (`src/punch.h`), fait à partir du `punch.glb` fourni par Théo :
+Modèle 3D de la machine Pack a Punch (`src/punch.h`), fait à partir du `punch.glb` :
 
 1. `blender -b --factory-startup -P tools/punch3d/1_export.py -- <punch.glb> <dossier>`
 2. adaptateur de `tools/boite3d` : `machine <jeu> <dossier> <sortie>`

@@ -5,7 +5,7 @@ Maillages, matières et textures sont faits par ces scripts : aucune forme et au
 
 1. Dans Blender, dans l'ordre : `1_geo.py`, `2_mats.py`, `3_fix.py`, puis `4_bake.py` une fois par image
    (`X=caisse,couleur,2048` ; `metal`, `rugosite` et `normale` en 1024 ; pareil pour `couvercle`), puis `5_export.py`.
-   `UNDEAD_ROOT` = dossier de ce dépôt s'il n'est pas dans `C:/jeu/mods-src/zombie-mode-vh`.
+   `UNDEAD_ROOT` = dossier de ce dépôt si Blender n'est pas lancé depuis ce dossier.
    `marque.png` (le « ? ») est déjà dans `assets/boite3d`.
 2. `py tools\boite3d\6_images.py <source>\brut`, puis copier `caisse.mesh` et `couvercle.mesh` dans `<source>`.
 3. Prendre les sources d'[OpenSix](https://github.com/mybugga/OpenSix), version `eaaebd9` (GPL-3.0), et y appliquer

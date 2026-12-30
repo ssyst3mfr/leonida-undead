@@ -1,7 +1,7 @@
 # Fait l'archive de la release a partir d'un dossier mods installe et teste (le jeu de l'auteur).
 # Usage : py tools\make_release.py <dossier mods> <version> [dossier de sortie, release\ sinon] [--all-sounds]
-#   --all-sounds : tous les sons du dossier mods, voix et musiques de tiers comprises (choix de Theo, voir THIRD-PARTY.md)
-#   ex. py tools\make_release.py C:\jeu\vodka\mods 1.0.0
+#   --all-sounds : tous les sons du dossier mods, voix et musiques de tiers comprises (voir THIRD-PARTY.md)
+#   ex. py tools\make_release.py "C:\jeu GTA\mods" 1.0.0
 # Ne garde que les sons faits pour le projet (tools\make_sounds.py, make_box_sounds_horror.py, make_bonus_sounds.py) :
 # les sons d'origine inconnue ou de tiers (voix des zombies, sons d'utilisation des bonus, 1re manche) restent dehors.
 import hashlib, os, re, shutil, struct, subprocess, sys, zipfile
@@ -131,7 +131,7 @@ def stage_models(folder, files, dst):
         shutil.copy2(os.path.join(folder, f), dst)
 
 
-# machines et salle de test ; le nom et le look des machines sont d'une autre licence : dans le zip par choix de Theo, jamais dans le depot
+# machines et salle de test ; le nom et le look des machines sont d'une autre licence : dans le zip, jamais dans le depot
 EXTRA3D = [('punch3d', ['undead_punch.zdr'])] + [('perks3d', ['undead_perk_%s.zdr' % n for n in ('juggernog', 'speedcola', 'doubletap', 'quickrevive')])] + \
           [('carte3d', ['undead_map_%s.zdr' % n for n in ('dalle', 'mur4', 'mur12', 'tuyaux', 'cadre', 'pilier', 'caisses', 'lampe', 'banc')])]
 

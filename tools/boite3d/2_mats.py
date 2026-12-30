@@ -1,6 +1,6 @@
 # Boite mystere 3D, a lancer dans Blender. Voir README.md.
 import os
-ROOT=os.environ.get('UNDEAD_ROOT','C:/jeu/mods-src/zombie-mode-vh').rstrip('/')
+ROOT=os.environ.get('UNDEAD_ROOT','.').rstrip('/')
 import bpy, math
 from mathutils import Vector
 sc=bpy.data.scenes['BoiteMystere']; bpy.context.window.scene=sc

@@ -38,7 +38,7 @@ struct ZoneSpot {
     const char* zone;  // nom dans zones.txt ; seule la partie anglaise (avant « / ») compte
     Spot spot;
 };
-// Une par zone, relevees en jeu par Theo le 26/12/2026.
+// Une par zone, relevees en jeu le 26/12/2026.
 // `{}` = pas encore placee : la zone garde la boite du menu, a l'ecran.
 const ZoneSpot kSpots[] = {
     {"Prison", at(-2768.28f, -2833.09f, 12.04f, 2.4f)},
