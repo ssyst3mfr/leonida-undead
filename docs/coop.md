@@ -17,7 +17,7 @@ power-ups (a **Nuke** hits every zombie for everybody). A teammate can revive a 
 next to them and hold **E** (4 seconds). Otherwise they come back at the next round. The game is over when the whole team is down. In co-op the menu does not pause the game.
 
 Since v1.7.0, remote players and zombies walk to their real position with the game's own animations, and positions are smoothed
-to hide connection hiccups. **Everyone needs v2.5.0 or newer**: it cannot connect to older versions. You do not see the other players aim,
+to hide connection hiccups. **Everyone needs v2.6.0 or newer**: it cannot connect to older versions. You do not see the other players aim,
 shoot, jump or crouch yet.
 
 **If your friends cannot connect:**

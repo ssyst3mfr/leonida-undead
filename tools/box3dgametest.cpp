@@ -38,6 +38,9 @@ std::unordered_map<uint64_t, Vector3> g_zpos;   // zombies : position, vitesse, 
 std::unordered_map<uint64_t, float> g_zspeed, g_zhead;
 int g_blows = 0, g_blowHp = 0;                  // coups recus par le joueur
 bool g_plays = true, g_fights = false;
+bool g_deletes = false, g_burns = false;       // chiens : le jeu efface vraiment, le chien est en feu
+Vector3 g_pushed;                               // derniere vitesse donnee
+std::vector<uint64_t> g_blast;                  // derniere explosion
 void check(bool ok, const char* what) {
     ++g_count;
     if (!ok) ++g_fail, printf("RATE : %s\n", what);
@@ -63,6 +66,10 @@ VH_API uint64_t* nativeCall() {
     }
     else if (g_id == zanim::kPlaying) r[0] = g_plays;
     else if (g_id == zanim::kFxLoopAt) r[0] = 77;
+    else if (g_id == hounds::kFxLoopBone) r[0] = 78;
+    else if (g_id == hounds::kFxLoaded) r[0] = 1;
+    else if (g_id == hounds::kVelocity) { const Vector3 v{9.f, 12.f, 1.f}; memcpy(r, &v, sizeof v); }
+    else if (g_id == id::SET_ENTITY_VELOCITY) memcpy(&g_pushed, &g_args[2], sizeof g_pushed);
     else if (g_id == zanim::kFxExists) r[0] = 1;
     else if (g_id == zanim::kSpeed) memcpy(r, &g_zspeed[g_args[0]], 4);
     else if (g_id == id::GET_ENTITY_HEADING && g_zhead.count(g_args[0])) memcpy(r, &g_zhead[g_args[0]], 4);
@@ -74,6 +81,12 @@ VH_API uint64_t* nativeCall() {
         if (g_args[0] == 3) memcpy(&g_lidAt, &g_args[2], sizeof g_lidAt);
     }
     else if (g_id == id::SET_ENTITY_ROTATION && g_args.size() > 4 && g_args[0] == 3) memcpy(&g_lidRot, &g_args[2], sizeof g_lidRot);
+    else if (g_id == id::DELETE_PED && g_deletes) g_gone = *reinterpret_cast<uint64_t*>(g_args[0]);
+    else if (g_id == id::IS_ENTITY_A_PED) r[0] = g_deletes;
+    else if (g_id == id::IS_ENTITY_ON_FIRE) r[0] = g_burns;
+    else if (g_id == id::START_ENTITY_FIRE) g_burns = true;
+    else if (g_id == id::STOP_ENTITY_FIRE && g_args[0] != 1) g_burns = false;
+    else if (g_id == id::ADD_EXPLOSION) g_blast = g_args;
     else if (g_id == id::GET_CURRENT_PED_WEAPON) *reinterpret_cast<uint32_t*>(g_args[2]) = g_held, r[0] = g_held != 0;
     else if (g_id == id::IS_PED_CARRYING_WEAPON) r[0] = g_carry.count(uint32_t(g_args[2]));
     else if (g_id == id::SET_CURRENT_PED_WEAPON) g_held = uint32_t(g_args[2]);
@@ -643,7 +656,7 @@ void windAndLift() {
     check(at(0.4f, t) == 1 && z.liftedAt == t, "sol : enfonce, releve aussitot");
     check(at(0.78f, t + 100) == 1 && at(0.88f, t + 200) == 0, "sol : s'il retombe, tenu de plus pres");
     z.liftedAt = 0, z.species = 0;
-    check(at(0.4f, t) == 0 && at(0.05f, t) == 1, "sol : un chien est plus bas qu'un homme");
+    check(at(0.42f, t) == 0 && at(0.3f, t) == 1 && at(0.05f, t) == 1, "sol : un chien est plus bas qu'un homme");
     z.species = -1, z.dead = true;
     check(at(0.2f, t) == 0, "sol : un mort reste par terre");
     g_lifts = 0;
@@ -1488,6 +1501,77 @@ void modelsTest() {
     check(!nextModel(), "zombies : aucun modele, rien ne sort");
     std::copy(before.begin(), before.end(), g_models);
 }
+// Manches speciales : que des chiens, en feu, deux balles, corps efface dans une gerbe de flammes sans degat
+void houndsTest() {
+    const auto kinds = std::vector<Species>(std::begin(g_species), std::end(g_species));
+    const auto was = g_zpos;
+    const int kills = g_kills, round = g_round, hp = g_hp;
+    for (int tier = 1; tier <= 12; ++tier) {
+        startRound(tier * 5);
+        const int want = std::min(16 + 4 * tier, 40);
+        check(g_special && g_toSpawn == want && int(g_queue.size()) == want && g_maxAlive == 5, "chiens : 20, 24... 40 a tuer, 5 a la fois");
+        check(std::all_of(g_queue.begin(), g_queue.end(), [](int s) { return s == kHound; }), "chiens : aucun autre animal");
+    }
+    check(biteDamage(kHound, 200) == 3 && biteDamage(kHound, 1000) == 15, "chiens : morsures trois fois moins fortes");
+    uint64_t t = now();
+    const auto fresh = [&] {
+        g_z.clear(), g_z.emplace_back(), g_gone = 0, g_dead = false, g_burns = false, g_blast.clear(), g_calls.clear();
+        Zombie& z = g_z[0];
+        z.ped.a = z.ped.b = 900, z.species = kHound, z.hp = g_species[kHound].hp, g_hp = kBuf, z.lastHp = kBuf;
+        g_zpos[900] = {4, 5, 6}, g_mePos = {0, 0, 0};
+    };
+    g_exists = g_deletes = true;
+    for (int n : {5, 25, 60}) {
+        g_round = n;
+        fresh();
+        hounds::tick(t += 600);
+        check(g_calls[hounds::kFxLoopBone] == 3 && g_calls[hounds::kFxEvolve] == 6 && g_z[0].flames[2] == 78, "chiens : trois flammes accrochees");
+        check(!g_burns && !g_calls[id::START_ENTITY_FIRE] && g_calls[hounds::kSetProofs] == 1 && g_calls[hounds::kMutePain] == 1, "chiens : jamais le vrai feu, pas de cris");
+        g_burns = true;
+        hounds::tick(t += 16), hounds::tick(t += 600);
+        check(!g_burns, "chiens : allume par autre chose, eteint aussitot");
+        check(g_calls[hounds::kFxLoopBone] == 3, "chiens : les flammes ne sont pas relancees pour rien");
+        for (int i = 0; i < 400; ++i) g_hp -= 3, trackHits();
+        check(g_z[0].hp == 2.f && !g_z[0].dead && g_hp == kBuf, "chiens : leurs flammes ne les blessent pas");
+        g_hp -= 40, trackHits();
+        check(!g_z[0].dead && g_blast.empty(), "chiens : une balle ne suffit pas");
+        g_hp -= 40, trackHits();
+        check(g_calls[zanim::kFxStop] == 3 && !g_z[0].flames[0], "chiens : flammes retirees avec le corps");
+        check(g_z[0].dead && g_gone == 900 && g_z[0].diedAt == 0 && !g_visible[900], "chiens : morts a la deuxieme balle, corps efface aussitot");
+        float at[3], dmg;
+        check(g_blast.size() == 7, "chiens : explosion, 7 valeurs");
+        memcpy(at, &g_blast[0], 12), memcpy(&dmg, &g_blast[3], 4);
+        check(at[0] == 4 && at[1] == 5 && at[2] == 6 && int(g_blast[2]) == 2 && dmg == 0.f && int(g_blast[5]) == 0, "chiens : flammes la ou il etait, visibles, sans degat");
+        const int out = g_calls[id::STOP_FIRE_IN_RANGE];
+        hounds::tick(now() + 1000);
+        check(g_calls[id::STOP_FIRE_IN_RANGE] == out + 1 && hounds::g_bursts.empty() && hounds::g_fireUntil, "chiens : la gerbe s'eteint, le joueur reste protege");
+        hounds::tick(hounds::g_fireUntil);
+        check(!hounds::g_fireUntil, "chiens : plus rien ne brule ensuite");
+    }
+    fresh();
+    for (int i = 0; i < 60; ++i) hounds::brake(g_z[0], 15.f);
+    check(std::fabs(std::hypot(g_pushed.x, g_pushed.y) - hounds::kTopSpeed) < 0.01f && g_pushed.z == 1.f && g_z[0].stride == 1.8f, "chiens : freines, sans toucher a la hauteur");
+    g_calls.clear(), hounds::brake(g_z[0], 5.f);
+    check(!g_calls[id::SET_ENTITY_VELOCITY] && g_calls[hounds::kMaxPace] == 1, "chiens : vitesse normale, laisses tranquilles");
+    fresh(), g_z[0].size = 1.3f;
+    const auto rise = [&](float high) { g_calls.clear(), g_zpos[900] = {4, 5, 10.f + high}, hounds::stand(g_z[0], 10.f); return g_at[900].z - 10.f; };
+    check(std::fabs(rise(0.05f) - 0.546f) < 0.01f, "chiens : tres enfonce, remis debout d'un coup");
+    const float some = rise(0.35f);
+    check(some > 0.39f && some < 0.5f, "chiens : un peu enfonce, remonte sans a-coup");
+    rise(0.54f);
+    check(!g_calls[id::SET_ENTITY_COORDS_NO_OFFSET], "chiens : bien pose, laisse tranquille");
+    rise(1.5f);
+    check(!g_calls[id::SET_ENTITY_COORDS_NO_OFFSET], "chiens : en plein saut, laisse tranquille");
+    startRound(1);
+    check(std::fabs(g_runnerChance - 0.10f) < 1e-4f, "coureurs : 10 % a la manche 1");
+    startRound(2);
+    check(std::fabs(g_runnerChance - 0.15f) < 1e-4f, "coureurs : 5 % de plus par manche");
+    g_species[kHound].ok = false;
+    check(usableSpecies(kHound) == 1, "chiens : sans notre modele, un chien du jeu");
+    g_exists = true, g_deletes = false, g_gone = 0, g_burns = false, g_special = false, g_queue.clear(), g_z.clear(), g_visible.clear();
+    std::copy(kinds.begin(), kinds.end(), g_species);
+    g_zpos = was, g_kills = kills, g_round = round, g_hp = hp, hounds::end(), resetBonuses();
+}
 // Marche, course et attaque des zombies (zanims.h)
 void animsTest() {
     const auto before = g_zpos;
@@ -1559,7 +1643,7 @@ void animsTest() {
     fresh(10.f, 1.f), g_fights = true, run(500);
     check(g_calls[id::CLEAR_PED_TASKS_IMMEDIATELY] > 0, "attaque : remis en combat par le jeu, il en sort");
     fresh(3.f, 1.f, false, 0), updateZombies();
-    check(g_calls[id::TASK_COMBAT_PED] == 1 && !gameCombat(kTiger), "animaux : rien ne change");
+    check(g_calls[id::TASK_COMBAT_PED] == 1 && gameCombat(kHound), "animaux : rien ne change");
     run(1000);
     check(g_played.empty(), "animaux : pas d'animation de zombie");
 
@@ -1755,7 +1839,7 @@ int main(int argc, char** argv) {
     s.set = true, s.heading = 30;
     // 1 : boite, machines, carte ; 2 : theatre et chargement ; 3 : animations des zombies ; rien : tout
     const int part = argc > 1 ? atoi(argv[1]) : 0;
-    if (part == 0 || part == 3) modelsTest(), animsTest();
+    if (part == 0 || part == 3) modelsTest(), houndsTest(), animsTest();
     if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), readableTest(), dropsTest(), skyTest(), coopTest(s);
     if (part == 0 || part == 2) flickerTest(), customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);

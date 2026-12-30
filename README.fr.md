@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/1a965496-edd2-4259-8f01-b3f3e8e42a12
 ## Tiens le plus longtemps possible
 
 La nuit tombe, la police disparaît, les rues se vident. Puis ils arrivent : **6 zombies à la première manche, 150 à partir de la 21**.
-Ils marchent, ils courent, ils te griffent à deux mains. Toutes les cinq manches, c'est une meute d'animaux sauvages.
+Ils marchent, ils courent, ils te griffent à deux mains. Toutes les cinq manches, c'est une meute de chiens en flammes.
 
 <img src="docs/images/horde.jpg" alt="Une horde de zombies aux yeux brillants avance vers toi sous un seul lampadaire" width="100%">
 

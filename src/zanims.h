@@ -237,7 +237,6 @@ void strike(Zombie& z, uint64_t t) {
 // --- sortie du sol, a l'apparition ---
 // Le corps du jeu reste debout a sa place ; seul le squelette descend de 1,8 m puis rampe dehors. La terre est un effet du jeu
 // (dictionnaire ent_core_amb, toujours charge) lance en boucle puis arrete : il ne peut donc pas rester apres le zombie.
-constexpr uint64_t kFxAsset = 0x3DCB22ED5EF24F80ull, kFxLoopAt = 0x98DF1D7AC33CD18Cull, kFxStop = 0xF774ECC4DD68F0C5ull, kFxExists = 0x9E1770D5622A500Aull;
 constexpr uint64_t kLegIk = 0x900601423C690A47ull;  // (ped, mode) : 0 sans, 2 complet
 constexpr uint32_t kCoreAmb = 0x416E9243u, kSoil = 0x02A5B3F8u;  // ent_core_amb, ent_amb_soil_uprooted
 constexpr uint64_t kRiseMs = 2550, kDustFrom = 100, kDustTo = 1300;

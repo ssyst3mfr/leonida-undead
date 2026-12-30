@@ -8,7 +8,7 @@
 
 | | |
 |---|---|
-| **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round of hostile animals (dogs, coyotes, boars, panthers, bears, tigers) whose health never goes up; it always ends with a Full Ammo. |
+| **Waves** | Rounds that get harder: more enemies at once, more runners, tougher bodies. Headshots count. Every 5th round is a special round: a pack of burning dogs, two bullets each, five at once, more to kill every time; it always ends with a Full Ammo. |
 | **Zombies** | 8 zombies made for the mod: soldier, gravedigger, miner, surgeon, bride, brute, burned firefighter and drowned fisherman. Their own walk, run and attack, made for the mod: they crawl out of the ground, shamble, then claw at you with both hands. Step back or slip behind them and they miss. |
 | **Zones** | Pick an arena: **Prison**, **Junkyard**, **Port Area** or **Zoo**, the **Backrooms** (see below), the **Test Room** (a small closed room in the sky), or add your own in `zones.txt`. Each map shows its difficulty: at the Zoo (medium), zombies spawn closer to you. You are teleported there, the area shows as a circle on the map, and you have 20 seconds to come back if you leave it. When the game ends you are sent back to where you started. |
 | **Intro** | No loading screen: the camera dives from the sky to your character, flies a full circle around the zone, comes back to you, and the first round starts. **Enter**, **Space** or **Esc** skips it. |

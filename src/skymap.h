@@ -424,7 +424,7 @@ void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
     const float d = gap(a, b);
     const bool fights = gameCombat(z.species), near_ = theatre::g_big ? theatre::sees(at, c) : g_grid.sees(a, b);
     if (z.engaged) {
-        if (d < 3.2f && near_) {
+        if (d < (z.species >= 0 ? 3.5f : 3.2f) && near_) {
             if (t >= z.nextTask) {
                 if (!vh::invoke<bool>(id::IS_PED_IN_COMBAT, z.ped, prey)) vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, prey, 0u, 0, 0, 0);
                 z.nextTask = t + 2500;
@@ -434,7 +434,7 @@ void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
         vh::invoke<void>(id::CLEAR_PED_TASKS, z.ped, FALSE, FALSE);  // Â« IMMEDIATELY Â» coupe l'animation net : le corps saute
         z.engaged = false, z.nextTask = 0;
     }
-    if (fights && d < 2.2f && near_) {
+    if (fights && d < (z.species >= 0 ? 2.4f : 2.2f) && near_) {
         vh::invoke<void>(id::TASK_COMBAT_PED, z.ped, prey, 0u, 0, 0, 0);
         z.engaged = true, z.nextTask = t + 2500;
         z.stall.level = 0;
@@ -458,7 +458,7 @@ void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
         if (!g_grid.next(a, b, &to)) to = b;
         z.prey = {to.x, to.y, kFloor};  // pushToPrey pousse vers ce point
     }
-    if (rules::stalled(z.stall, t, at.x, at.y, d, 1.9f)) {
+    if (rules::stalled(z.stall, t, at.x, at.y, d, z.species >= 0 ? kBiteRange : 1.9f)) {
         static int logs = 0;
         if (++logs <= 60) logf("carte : ennemi %u immobile a %.1f m (hauteur %.2f), %s", unsigned(z.zid), d, at.z - (theatre::g_big ? z.prey.z : kFloor), z.stall.level == 2 ? "pousse par le mod" : "marche relancee");
         vh::invoke<void>(z.stall.level == 2 ? id::CLEAR_PED_TASKS_IMMEDIATELY : id::CLEAR_PED_TASKS, z.ped, FALSE, FALSE);
@@ -478,11 +478,13 @@ void drive(Zombie& z, const Ped& prey, Vector3 at, Vector3 c, uint64_t t) {
 void lift(Zombie& z, uint64_t t) {
     if (z.dead || !exists(z.ped)) return;
     Vector3 c = coords(z.ped);
+    const bool hound = z.species >= 0;
     float foot = kFloor;
     bool flat_ = true;
     if (theatre::g_big) {
         // Son sol est suivi d'une image a l'autre : meme enfonce de deux metres, on sait a quel etage il etait.
-        const theatre::V f = theatre::feet(c);
+        theatre::V f = theatre::feet(c);
+        if (hound) f.z += 0.95f - hounds::kStand * z.size;  // un chien est bien plus bas qu'un zombie
         int k = z.grounded && f.z < z.foot + 1.2f && f.z > z.foot - 12.f ? theatre::g_plan.find({f.x, f.y, z.foot}, false, 0.7f, 0.6f) : -1;
         if (k < 0) k = theatre::g_plan.find(f, false, 0.7f, 1.1f);
         if (k < 0) {  // hors des cases : il garde son dernier sol, sans quoi il tomberait
@@ -494,8 +496,12 @@ void lift(Zombie& z, uint64_t t) {
         }
         foot = theatre::kZ + z.foot - (flat_ ? 0.f : 0.12f);  // sur une marche, la case donne le bord le plus haut
     }
-    const float high = c.z - foot, normal = z.species >= 0 ? 0.45f : 0.92f;
-    const float least = z.species >= 0 ? 0.15f : (theatre::g_big && flat_) || t - z.liftedAt < 1500 ? 0.84f : 0.72f;
+    const float high = c.z - foot, normal = 0.92f;
+    if (hound) {
+        if ((theatre::g_big || (high > -4.f && inside({c.x, c.y}))) && !isDead(z.ped)) hounds::stand(z, flat_ ? foot : foot + 0.07f);
+        return;
+    }
+    const float least = (theatre::g_big && flat_) || t - z.liftedAt < 1500 ? 0.84f : 0.72f;
     if (high >= least || (!theatre::g_big && (high < -4.f || !inside({c.x, c.y})))) return;
     if (isDead(z.ped)) return;
     // A terre : normal, sauf bien plus bas que le sol.

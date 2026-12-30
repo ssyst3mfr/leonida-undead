@@ -19,7 +19,7 @@ bonus (une **Nuke** touche tous les zombies pour tout le monde). Un équipier pe
 et maintenir **E** (4 secondes). Sinon, il revient à la manche suivante. La partie est perdue quand toute l'équipe est à terre. En coop, le menu ne met pas le jeu en pause.
 
 Depuis la v1.7.0, les autres joueurs et les zombies marchent vers leur vraie position avec les animations du jeu, et les positions sont
-lissées pour cacher les à-coups de la connexion. **Tout le monde doit avoir la v2.5.0 ou plus récente** : elle ne se connecte pas aux
+lissées pour cacher les à-coups de la connexion. **Tout le monde doit avoir la v2.6.0 ou plus récente** : elle ne se connecte pas aux
 anciennes. On ne voit pas encore les autres joueurs viser, tirer, sauter ou s'accroupir.
 
 **Si tes amis n'arrivent pas à se connecter :**

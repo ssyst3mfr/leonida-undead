@@ -156,6 +156,7 @@ def stage_people(dst, folder=PEOPLE_DIR):
     """Jamais le contenu d'un dossier de jeu : game.txt, state.json et rpf\\ y disent ou est le jeu de l'auteur."""
     with open(os.path.join(ROOT, 'src', 'zombie.cpp'), encoding='utf8') as f:
         wanted = {n + '.character' for n in re.findall(r'\{"(LU \w+)", 0x', f.read())}
+    wanted.discard('LU Chien.character')  # facultatif, jamais fourni
     if wanted != set(PEOPLE):
         sys.exit('zombies du code et de la release differents : ' + ', '.join(sorted(wanted ^ set(PEOPLE))))
     to = os.path.join(dst, 'Custom Characters')

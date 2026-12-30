@@ -189,6 +189,8 @@ constexpr uint64_t DOES_BLIP_EXIST = 0xBF7F4C4E327D05E8ull;
 constexpr uint64_t START_ENTITY_FIRE = 0x5BB297DD3B238BE7ull;
 constexpr uint64_t STOP_ENTITY_FIRE = 0x3BF3E1677C6F8AE2ull;
 constexpr uint64_t STOP_FIRE_IN_RANGE = 0x42BDE8F724C70DB8ull;
+constexpr uint64_t IS_ENTITY_ON_FIRE = 0x31DA83C1E4283C8Eull;
+constexpr uint64_t ADD_EXPLOSION = 0x6256DACF8290A709ull;  // (v3, sorte, degats, audible, invisible, secousse de camera)
 constexpr uint64_t GET_CURRENT_PED_WEAPON = 0x465FE2ABC5781BB4ull;
 // Coop (NativeDB 1794606036, comme LuzLink pour ses marionnettes)
 constexpr uint64_t SET_ENTITY_INVINCIBLE = 0x3BD903475A3C78C9ull;          // (entite, bool)
@@ -311,6 +313,7 @@ struct Config {
     float clearRadius = 300.f;
     float vehicleRadius = 1500.f;
     int startMoney = 500;
+    int startRound = 1;  // pour essayer une manche ; absent du reglage livre
     int volume = 80;
     int zombieVolume = 100;
     int nightHour = 0;  // heure imposee pendant le mode, -1 = ne pas toucher
@@ -321,7 +324,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.5.0";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.6.0";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
@@ -475,6 +478,7 @@ void loadConfig() {
     C.clearRadius = float(std::clamp(iniInt(ini, L"world", L"clear_radius", L"monde", L"rayon_vide", 300), 40, 1000));
     C.vehicleRadius = float(std::clamp(iniInt(ini, L"world", L"vehicle_radius", L"monde", L"rayon_vehicules", 1500), 100, 5000));
     C.startMoney = std::max(0, iniInt(ini, L"game", L"start_money", L"jeu", L"argent_depart", 500));
+    C.startRound = std::clamp(int(GetPrivateProfileIntW(L"game", L"start_round", 1, ini.c_str())), 1, 100);
     C.nightHour = std::clamp(iniInt(ini, L"game", L"hour", L"jeu", L"heure", 0), -1, 23);
     C.bonusChance = std::clamp(iniInt(ini, L"game", L"bonus_chance", L"jeu", L"bonus_chance", 4), 0, 100);
     C.damageNumbers = iniInt(ini, L"game", L"damage_numbers", L"jeu", L"degats", 1) != 0;
@@ -1277,6 +1281,9 @@ struct Zombie {
     int lastHp = -1, blip = 0, hits = 0;
     uint64_t born = 0, diedAt = 0, nextTask = 0, lastNear = 0, nextBite = 0, nextVoice = 0;
     uint64_t burnAt = 0;  // nuke : en feu, tombe a ce moment
+    float size = 1.f;     // chien : taille acceptee par le jeu
+    float stride = 3.f;   // chien : allure permise (3 = sprint), baissee s'il va trop vite
+    int flames[3] = {};   // chien : effets de flammes accroches a ses os (hounds) ; -1 = refuse par le jeu
     // Remplacement (rules.h) : derniere fois vu par la camera, touche par une balle, avance de plus de 1,5 m.
     uint64_t lastSeen = 0, lastHit = 0, lastMove = 0;
     Vector3 anchor;
@@ -1319,6 +1326,7 @@ void end();               // worker, a l'arret
 void release();           // worker, tout a la fin
 void frame(uint64_t t);   // principale, chaque image
 bool bury(Zombie& z);     // a la creation : cache, il sortira du sol ; faux : il apparait debout
+constexpr uint64_t kFxAsset = 0x3DCB22ED5EF24F80ull, kFxLoopAt = 0x98DF1D7AC33CD18Cull, kFxStop = 0xF774ECC4DD68F0C5ull, kFxExists = 0x9E1770D5622A500Aull;
 void endDust(Zombie& z);
 }  // namespace zanim
 bool g_paused = false;   // menu F4 ouvert pendant une partie : zombies figes
@@ -1383,7 +1391,8 @@ float bodyUnits(int n) { return 4.5f + 0.55f * float(std::min(n, 40) - 1); }
 int headShots(int n) { return std::min(1 + (n - 1) / 4, 8); }
 float headValue(int n) { return bodyUnits(n) / float(headShots(n)) + 0.01f; }
 
-// Manches speciales (toutes les 5) : animaux hostiles. Cles = MurmurHash3 du nom du modele (methode Kerosene).
+// Manches speciales (toutes les 5) : que des chiens de l'enfer, en flammes (namespace hounds). Cles = MurmurHash3 du nom du
+// modele (methode Kerosene).
 struct Species {
     const char* name;
     uint64_t key;
@@ -1392,29 +1401,20 @@ struct Species {
     bool ok;
     int fails;
 };
-// Manches bonus : PV, vitesse et morsure fixes, ils ne montent pas avec les manches.
+// PV, vitesse et morsure fixes, ils ne montent pas avec les manches : deux balles, toujours.
 Species g_species[] = {
-    {"rottweiler", 0x3CD15BC7AE86F886ull, 2.f, 1.25f, 0.045f, 100, true, 0},
-    {"doberman", 0x72FA12A8666EFEF6ull, 2.f, 1.3f, 0.045f, 100, true, 0},
-    {"pitbull", 0x93E7B25792C942F7ull, 2.f, 1.25f, 0.045f, 100, true, 0},
-    {"berger allemand", 0x1CFE14F55D98CE23ull, 2.f, 1.3f, 0.045f, 100, true, 0},
-    {"malinois", 0x9358E3A84ADD3C63ull, 2.f, 1.3f, 0.045f, 100, true, 0},
-    {"coyote", 0xDF44DF5198CAF527ull, 2.f, 1.3f, 0.04f, 100, true, 0},
-    {"sanglier", 0x63CD79FA8E9A2350ull, 4.f, 1.1f, 0.05f, 150, true, 0},
-    {"panthere", 0x26417F50D0746FE7ull, 4.f, 1.25f, 0.05f, 200, true, 0},
-    {"panthere noire", 0xC6E7E49266B1EE9Full, 4.f, 1.25f, 0.05f, 200, true, 0},
-    {"ours", 0x77DC3510037DCE9Bull, 7.f, 1.05f, 0.07f, 400, true, 0},
-    {"tigre", 0xE7F7F58DC54686D9ull, 7.f, 1.25f, 0.08f, 500, true, 0},
+    {"LU Chien", 0xFC748F410E64E823ull, 2.f, 1.f, 0.015f, 100, true, 0},  // modele perso, facultatif : pas fourni avec le mod
+    // Les chiens du jeu. Le berger allemand d'abord : kStand (hounds) est mesure sur son squelette
+    {"berger allemand", 0x1CFE14F55D98CE23ull, 2.f, 1.f, 0.015f, 100, true, 0},
+    {"rottweiler", 0x3CD15BC7AE86F886ull, 2.f, 1.f, 0.015f, 100, true, 0},
+    {"doberman", 0x72FA12A8666EFEF6ull, 2.f, 1.f, 0.015f, 100, true, 0},
+    {"pitbull", 0x93E7B25792C942F7ull, 2.f, 1.f, 0.015f, 100, true, 0},
+    {"malinois", 0x9358E3A84ADD3C63ull, 2.f, 1.f, 0.015f, 100, true, 0},
 };
-enum { kDogs = 5, kCoyote = 5, kBoar = 6, kPanther = 7, kPantherBlack = 8, kBear = 9, kTiger = 10 };
-constexpr size_t kBigAtOnce = 2;  // fauves et ours en meme temps, au plus
-bool pounces(int sp) { return sp >= kPanther; }
-// La tache de combat du jeu : zombies et chiens seulement. Les fauves et l'ours y sautent sur le joueur (prise avec un
-// bouton a marteler) et le tuent d'un coup, quelle que soit sa vie (issue #8) ; coyotes et sangliers peuvent y rester
-// plantes sur place. Eux courent sur leur proie et mordent (morsure du mod).
-// Les zombies n'y vont plus quand nos animations sont la : le mod fait leur attaque (zanims.h).
-bool gameCombat(int sp) { return sp < 0 ? !zanim::active() : sp < kDogs; }
-float biteRange(int sp) { return pounces(sp) ? 2.6f : 2.2f; }
+constexpr int kHound = 0;
+// La tache de combat du jeu. Les zombies n'y vont plus quand nos animations sont la : le mod fait leur attaque (zanims.h).
+bool gameCombat(int sp) { return sp >= 0 || !zanim::active(); }
+constexpr float kBiteRange = 2.5f;
 bool g_special = false;
 std::deque<int> g_queue;  // animaux encore a faire venir
 
@@ -1423,15 +1423,7 @@ int biteDamage(int sp, int maxHp) { return std::max(3, int(float(maxHp) * g_spec
 // Une balle dans la tete d'un animal vaut toujours celle de la manche 1.
 float headUnits(const Zombie& z) { return headValue(z.species >= 0 ? 1 : g_round); }
 
-const char* specialName(int tier) {
-    switch (tier) {
-    case 1: return T("LA MEUTE", "THE PACK");
-    case 2: return T("CHIENS ET COYOTES", "DOGS AND COYOTES");
-    case 3: return T("LA CHARGE", "THE CHARGE");
-    case 4: return T("LES FAUVES", "THE BIG CATS");
-    default: return T("LE TIGRE", "THE TIGER");
-    }
-}
+const char* specialName() { return T("LA MEUTE", "THE PACK"); }
 
 // Zombies du mod (fichiers Custom Characters\\<nom>.character), puis en secours les modeles « Arcade Zombie » du jeu
 // (cles 64 bits, liste de noms de Menyoo).
@@ -2026,15 +2018,22 @@ void loadOwnModels(int timeoutMs) {
     for (size_t i = 0; i < kOwnModels; ++i) g_models[i].ok = false;
     if (!GetModuleHandleW(L"CustomCharacters.dll") || !GetModuleHandleW(L"vicerpf_mods.dll")) {
         logf("zombies du mod : chargeur de personnages absent, anciens modeles");
+        g_species[kHound].ok = false;
         return;
     }
-    std::vector<ZModel*> asked;
-    for (size_t i = 0; i < kOwnModels; ++i) {
-        const std::string file = std::string(g_models[i].name) + ".character";
+    const auto there = [](const std::string& name) {
+        const std::string file = name + ".character";
         const std::wstring path = g_dir + L"\\Custom Characters\\" + std::wstring(file.begin(), file.end());
-        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) logf("zombies du mod : %s absent", file.c_str());
-        else asked.push_back(&g_models[i]);
-    }
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+        logf("zombies du mod : %s absent", file.c_str());
+        return false;
+    };
+    Species& hound = g_species[kHound];  // demande des maintenant, il ne sert qu'a la manche 5
+    hound.ok = there(hound.name);
+    if (hound.ok) vh::invoke<void>(id::REQUEST_MODEL, hound.key, FALSE);
+    std::vector<ZModel*> asked;
+    for (size_t i = 0; i < kOwnModels; ++i)
+        if (there(g_models[i].name)) asked.push_back(&g_models[i]);
     for (int waited = 0;; waited += 50) {
         size_t ready = 0;
         bool wait = false;
@@ -2155,10 +2154,10 @@ void setupZombie(Zombie& z, const Ped& target) {
     z.nextTask = now() + 2500;
 }
 
-// Un animal de remplacement si une espece ne peut pas etre creee : un chien, sinon un zombie (-1).
+// Le chien demande, sinon un chien du jeu, sinon un zombie (-1).
 int usableSpecies(int sp) {
     if (sp >= 0 && g_species[sp].ok) return sp;
-    for (int i = 0; i < kDogs; ++i)
+    for (int i = 0; i < int(std::size(g_species)); ++i)
         if (g_species[i].ok) return i;
     return -1;
 }
@@ -2314,9 +2313,6 @@ void spawnZombie() {
             g_toSpawn = 0;
             return;
         }
-        if (pounces(g_queue.front()) &&
-            size_t(std::count_if(g_z.begin(), g_z.end(), [](const Zombie& z) { return !z.dead && pounces(z.species); })) >= kBigAtOnce)
-            return;  // le suivant attend qu'un gros tombe
         sp = usableSpecies(g_queue.front());
     }
     ZModel* m = nullptr;
@@ -2422,53 +2418,43 @@ void spawnZombie() {
     logf("%s cree a %.0f m (%s), reste a creer %d", name, dist(pos, c), z.runner ? "coureur" : "marcheur", g_toSpawn);
 }
 
+namespace hounds {
+void stand(Zombie& z, float floor);
+void dress(Zombie& z);
+void undress(Zombie& z);
+void end();
+}
 void deleteAllZombies() {
+    hounds::end();
     for (Zombie& z : g_z) {
         zanim::endDust(z);
+        hounds::undress(z);
         removeBlip(z.blip);
         deleteEntity(z.ped);
     }
     g_z.clear();
 }
 
-// Composition d'une manche speciale : les petits d'abord (melanges), les gros a la fin.
-std::deque<int> buildSpecial(int tier) {
-    std::vector<int> small, big;
-    auto dogs = [&](int k) {
-        for (int i = 0; i < k; ++i) small.push_back(std::uniform_int_distribution<int>(0, kDogs - 1)(g_rng));
-    };
-    switch (tier) {
-    case 1: dogs(5); break;
-    case 2: dogs(5); small.insert(small.end(), 3, kCoyote); break;
-    case 3: dogs(5); small.insert(small.end(), 3, kBoar); big.push_back(kPanther); break;
-    case 4: dogs(5); small.insert(small.end(), 2, kCoyote); big = {kPanther, kPantherBlack, kBear}; break;
-    default:
-        dogs(std::min(1 + tier, 10));
-        small.insert(small.end(), 2, kCoyote);
-        big = {kPanther, kPantherBlack, kBear, kTiger};
-        break;
-    }
-    std::shuffle(small.begin(), small.end(), g_rng);
-    std::deque<int> q(small.begin(), small.end());
-    q.insert(q.end(), big.begin(), big.end());
-    return q;
-}
+// Combien de chiens a tuer pour finir la manche speciale : 20 a la manche 5, puis 24, 28... 40 au plus. Jamais plus de
+// kHoundsAtOnce vivants en meme temps : un nouveau n'arrive que quand un autre est mort.
+constexpr int kHoundsAtOnce = 5;
+int houndCount(int tier) { return std::min(16 + 4 * std::max(tier, 1), 40); }
 
 void startRound(int n) {
     g_round = n;
     g_special = n % 5 == 0;
     if (g_special) {
-        g_queue = buildSpecial(tierOf(n));
+        g_queue.assign(size_t(houndCount(tierOf(n))), kHound);
         g_toSpawn = int(g_queue.size());
-        g_maxAlive = std::min(g_toSpawn, 12);
+        g_maxAlive = kHoundsAtOnce;
         g_runnerChance = 1.f;
-        g_spawnEvery = 400;
-        g_banner = fmt(T("MANCHE %d : %s", "ROUND %d: %s"), n, specialName(tierOf(n)));
+        g_spawnEvery = 1000;
+        g_banner = fmt(T("MANCHE %d : %s", "ROUND %d: %s"), n, specialName());
     } else {
         g_queue.clear();
         g_toSpawn = std::min(4 + 2 * n + (n * n) / 4, 150);
         g_maxAlive = std::min(5 + n, 16);
-        g_runnerChance = std::min(0.85f, 0.15f + 0.1f * float(n - 1));
+        g_runnerChance = std::min(0.85f, 0.1f + 0.05f * float(n - 1));
         g_spawnEvery = uint64_t(std::max(450, 1600 - 110 * n));
         g_banner = fmt(T("MANCHE %d", "ROUND %d"), n);
     }
@@ -2537,6 +2523,183 @@ void maybeDropBonus(Vector3 at) {
     drops::spawn(pick, at);
 }
 
+// Les chiens portent les flammes que le jeu met sur un corps en feu, mais ne sont pas « en feu » pour le jeu : le vrai feu les
+// tuait en 2 s, avec les cris (essai du 2026-12-30). Morts, ils partent dans une petite explosion de flammes et leur corps
+// disparait aussitot.
+namespace hounds {
+constexpr uint32_t kFireCore = 0xFEDB9F90u;  // dictionnaire fire_core
+constexpr uint64_t kFxRequest = 0x43F2B1700D4DCAC4ull, kFxLoaded = 0x6EC70A299A448D0Dull;
+constexpr uint64_t kFxLoopBone = 0x4F8D9BFB6F7973B3ull;   // (effet, entite, os, v3, v3, taille, 4 bool, int) -> effet
+constexpr uint64_t kFxEvolve = 0x4F05327FC98B0C76ull;     // (effet, reglage, valeur, bool)
+constexpr uint64_t kSetProofs = 0x9076F4470511F663ull;    // (entite, masque, bool) ; 2 = flammes
+constexpr uint64_t kMutePain = 0x6BF04F17565BE3E1ull;     // DISABLE_PED_PAIN_AUDIO
+constexpr uint64_t kAiMelee = 0x22BE8DAB99B9F212ull, kAiMeleeReset = 0x2E29C3C0B91A9583ull;  // force des coups des PNJ
+constexpr uint64_t kSpeedOf = 0x5ACC207E04945AEFull;      // GET_ENTITY_SPEED
+constexpr uint64_t kGetsUp = 0x0D0FF113D58B1E2Aull;       // IS_PED_GETTING_UP
+constexpr uint64_t kMaxPace = 0xBD882D146BFE0D2Dull, kVelocity = 0x27306B56B7FA2D4Eull;  // allure la plus haute, a redire a chaque image
+// La taille allonge aussi la foulee : a 2, ils couraient a 15 m/s (essai du 2026-12-30). La cadence n'y change presque rien.
+constexpr float kSize = 1.3f, kTopSpeed = 6.8f;           // m/s
+struct Flame { const char* fx; const char* bone; };
+constexpr Flame kFlame[] = {{"fire_ped_body", "skel_spine2"}, {"fire_ped_hip", "skel_pelvis"}, {"fire_ped_limb", "skel_neck1"}};
+constexpr int kMolotov = 2;            // eExplosionTag du jeu (molotov) : une gerbe de flammes, sans souffle
+constexpr uint64_t kFlames = 900;      // ce que dure la gerbe avant que le mod l'eteigne
+uint64_t g_fireUntil = 0;              // le joueur ne prend pas feu jusque-la
+struct Burst { Vector3 at; uint64_t until; };
+std::vector<Burst> g_bursts;
+
+// Taille : la fonction du jeu (corps, animations et collisions ensemble), adresses de la 1.0.2.1 verifiees avant l'appel.
+constexpr uint64_t kEntityOf = 0x350170, kBodyOf = 0x4E726B0, kSetSize = 0x29688F0, kGetSize = 0x522CF70;
+constexpr uint8_t kHeads[4][8] = {{0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x56, 0x71}, {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D},
+                                  {0xC5, 0xFA, 0x10, 0x41, 0x30, 0xC5, 0xF8, 0x2E}, {0xC5, 0xFA, 0x10, 0x41, 0x3C, 0xC5, 0xF0, 0x57}};
+bool sizeReady() {
+    static int ok = -1;
+    if (ok < 0) {
+        ok = getGameVersion() == vspawn::kBuild && vspawn::imageRange();
+        const uint64_t at[4] = {kEntityOf, kBodyOf, kSetSize, kGetSize};
+        for (int i = 0; ok && i < 4; ++i)
+            ok = readable(vspawn::g_imgLo + at[i], 8) && !memcmp(reinterpret_cast<const void*>(vspawn::g_imgLo + at[i]), kHeads[i], 8);
+        logf("taille des chiens : fonctions du jeu %s", ok ? "trouvees" : "introuvables, taille normale");
+    }
+    return ok == 1;
+}
+float callSize(uint64_t img, const Entity* e, float size) {  // 0 = refuse
+    __try {
+        const uint64_t ped = reinterpret_cast<uint64_t (*)(const Entity*)>(img + kEntityOf)(e);
+        if (!ped) return 0.f;
+        const uint64_t body = reinterpret_cast<uint64_t (*)(uint32_t)>(img + kBodyOf)(*reinterpret_cast<uint32_t*>(ped + 0x9C));
+        if (!body) return 0.f;
+        reinterpret_cast<void (*)(uint64_t, float)>(img + kSetSize)(body, size);
+        return reinterpret_cast<float (*)(uint64_t)>(img + kGetSize)(body);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0.f;
+    }
+}
+void grow(Zombie& z) {
+    static int logs = 0;
+    if (!sizeReady()) return;
+    const float got = callSize(vspawn::g_imgLo, &z.ped, kSize);
+    if (got > 0.f) z.size = got;
+    if (got > 1.f && !z.copy) {  // son origine monte avec ses pattes : ne pas le laisser les pieds dans le sol
+        const Vector3 c = coords(z.ped);
+        vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, z.ped, Vector3{c.x, c.y, c.z + 0.45f * (got - 1.f)}, TRUE, TRUE, FALSE, -1.f);
+    }
+    if (++logs <= 10) logf("chien %u : taille %.2f%s", unsigned(z.zid), got, got > 0.f ? "" : " (refusee par le jeu)");
+}
+
+// Jamais les pattes dans le sol, sur toutes les cartes. Debout ou en course, le milieu d'un chien est a 0,42 m du sol fois sa
+// taille (mesure dans la salle de test). Plus bas, il est remonte sans a-coup et sans toucher a son elan.
+constexpr float kStand = 0.42f;
+void stand(Zombie& z, float floor) {
+    Vector3 c = coords(z.ped);
+    const float gap = floor + kStand * z.size - c.z;
+    if (gap < 0.02f) return;
+    if (gap < 0.8f && (vh::invoke<bool>(id::IS_PED_RAGDOLL, z.ped) || vh::invoke<bool>(kGetsUp, z.ped))) return;
+    static int logs = 0;
+    static uint64_t next = 0;
+    if (gap > 0.1f && logs < 20 && now() >= next) next = now() + 1000, ++logs, logf("chien %u : %.2f m dans le sol, remonte", unsigned(z.zid), gap);
+    c.z += gap > 0.4f ? gap : std::min(gap, std::max(0.04f, gap * 0.4f));
+    vh::invoke<void>(id::SET_ENTITY_COORDS_NO_OFFSET, z.ped, c, TRUE, TRUE, FALSE, -1.f);
+    Vector3 v = vh::invoke<Vector3>(kVelocity, z.ped, 0);
+    if (v.z < 0.f) v.z = 0.f, vh::invoke<void>(id::SET_ENTITY_VELOCITY, z.ped, v);  // il tombait
+}
+
+// Jamais plus vite que kTopSpeed : l'allure baisse, et ce qui depasse encore est retire de sa vitesse a plat.
+void brake(Zombie& z, float speed) {
+    z.stride = std::clamp(z.stride + (speed > kTopSpeed ? -0.05f : 0.01f), 1.8f, 3.f);
+    vh::invoke<void>(kMaxPace, z.ped, z.stride);
+    if (speed <= kTopSpeed) return;
+    Vector3 v = vh::invoke<Vector3>(kVelocity, z.ped, 0);
+    const float flat = std::hypot(v.x, v.y);
+    if (!(flat > kTopSpeed)) return;
+    v.x *= kTopSpeed / flat, v.y *= kTopSpeed / flat;
+    vh::invoke<void>(id::SET_ENTITY_VELOCITY, z.ped, v);
+}
+
+void undress(Zombie& z) {
+    for (int& fx : z.flames) {
+        if (fx > 0 && vh::invoke<bool>(zanim::kFxExists, fx)) vh::invoke<void>(zanim::kFxStop, fx, FALSE);
+        fx = 0;
+    }
+}
+
+void dress(Zombie& z) {
+    static int logs = 0;
+    if (z.flames[0]) return;
+    if (!vh::invoke<bool>(kFxLoaded, kFireCore)) return vh::invoke<void>(kFxRequest, kFireCore);  // a l'image suivante
+    vh::invoke<void>(kSetProofs, z.ped, 2u, FALSE);
+    vh::invoke<void>(kMutePain, z.ped, TRUE);
+    grow(z);
+    for (size_t i = 0; i < std::size(kFlame); ++i) {
+        const int bone = vh::invoke<int>(id::GET_PED_BONE_INDEX, z.ped, int(joaat(kFlame[i].bone)));
+        int fx = 0;
+        if (bone >= 0) {
+            vh::invoke<void>(zanim::kFxAsset, kFireCore);
+            fx = vh::invoke<int>(kFxLoopBone, joaat(kFlame[i].fx), z.ped, bone, Vector3{}, Vector3{}, z.size, FALSE, FALSE, FALSE, FALSE, 0);
+        }
+        if (fx) {  // sans « strength », ces effets ne sortent presque rien
+            vh::invoke<void>(kFxEvolve, fx, int(joaat("strength")), 1.f, FALSE);
+            vh::invoke<void>(kFxEvolve, fx, int(joaat("size")), 0.5f, FALSE);
+        }
+        z.flames[i] = fx ? fx : -1;
+        if (++logs <= 12) logf("chien %u : %s sur %s (os %d) -> effet %d", unsigned(z.zid), kFlame[i].fx, kFlame[i].bone, bone, fx);
+    }
+}
+
+void burst(Zombie& z) {
+    Vector3 at = coords(z.ped);
+    undress(z);
+    vh::invoke<void>(id::SET_ENTITY_VISIBLE, z.ped, FALSE);
+    vh::invoke<void>(id::STOP_ENTITY_FIRE, z.ped, FALSE, FALSE);
+    if (deleteEntity(z.ped)) z.diedAt = 0;  // sinon le corps, deja invisible, part avec les autres
+    vh::invoke<void>(id::ADD_EXPLOSION, at, kMolotov, 0.f, TRUE, FALSE, 0.f);  // aucun degat
+    const uint64_t t = now();
+    g_bursts.push_back({at, t + kFlames});
+    g_fireUntil = std::max(g_fireUntil, t + 3000);
+}
+
+void end() {  // fin de partie, ou manche suivante chez un invite
+    if (g_fireUntil) vh::invoke<void>(kAiMeleeReset);
+    if (g_fireUntil && exists(me())) {
+        vh::invoke<void>(id::STOP_ENTITY_FIRE, me(), FALSE, FALSE);
+        vh::invoke<void>(id::STOP_FIRE_IN_RANGE, coords(me()), 80.f);
+    }
+    g_fireUntil = 0;
+    g_bursts.clear();
+}
+
+// A chaque image, solo, hote et invite.
+void tick(uint64_t t) {
+    for (Zombie& z : g_z) {
+        if (z.species < 0 || z.dead || !exists(z.ped)) continue;
+        g_fireUntil = t + 3000;
+        dress(z);
+        if (!sky::on()) {  // en ville, le sol du jeu ; sur nos cartes, sky::lift s'en charge
+            const Vector3 c = coords(z.ped);
+            float floor = 0.f;
+            if (groundZ(c.x, c.y, c.z + 0.6f, &floor) && c.z - floor > -0.6f) stand(z, floor);
+        }
+        vh::invoke<void>(kAiMelee, 1.f / 3.f);  // les coups que le jeu leur fait donner, en plus des morsures du mod
+        // Allume par la gerbe d'un autre, un cocktail... : le vrai feu le tuerait
+        if (vh::invoke<bool>(id::IS_ENTITY_ON_FIRE, z.ped)) vh::invoke<void>(id::STOP_ENTITY_FIRE, z.ped, FALSE, FALSE);
+    }
+    for (size_t i = g_bursts.size(); i-- > 0;)
+        if (t >= g_bursts[i].until) {
+            vh::invoke<void>(id::STOP_FIRE_IN_RANGE, g_bursts[i].at, 2.5f);
+            g_bursts.erase(g_bursts.begin() + std::ptrdiff_t(i));
+        }
+    if (!g_fireUntil) return;
+    const Ped p = me();
+    if (!exists(p)) return;
+    if (t < g_fireUntil) {
+        vh::invoke<void>(id::STOP_ENTITY_FIRE, p, FALSE, FALSE);
+    } else {  // plus aucun chien : rien ne reste a bruler
+        vh::invoke<void>(id::STOP_FIRE_IN_RANGE, coords(p), 80.f);
+        vh::invoke<void>(kAiMeleeReset);
+        g_fireUntil = 0;
+    }
+}
+}  // namespace hounds
+
 int rewardOf(const Zombie& z) {
     if (z.species < 0) return 60;
     return int(float(g_species[z.species].reward) * (1.f + 0.25f * float(tierOf(g_round) - 1)));
@@ -2558,7 +2721,8 @@ void killEnemy(Zombie& z, const char* why, bool finish, int idx, int killer = -1
         if (!nuke && there && playing()) maybeDropBonus(g_lastDeath);
         popup(fmt("+%d", reward), head ? 0xFFD54AFF : 0xF2E6B0FF);
     }
-    if (finish) finishOff(z.ped);
+    if (z.species >= 0 && there) hounds::burst(z);
+    else if (finish) finishOff(z.ped);
     if (coop::hostGame()) coop::zombieKilled(z, mine ? coop::mySlot() : killer, reward, head, nuke);
     logf("ennemi %d (%s) tue : %s, %d coups%s", idx, z.species >= 0 ? g_species[z.species].name : "zombie", why, z.hits,
          mine ? "" : fmt(" (par le joueur %d)", killer + 1).c_str());
@@ -2668,7 +2832,14 @@ void trackHits() {
     for (Zombie& z : g_z) {
         ++idx;
         if (z.dead || !exists(z.ped)) continue;
-        if (z.species >= 0 && !z.copy) vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, g_species[z.species].speed);
+        if (z.species >= 0 && !z.copy) {
+            const float most = g_species[z.species].speed, v = vh::invoke<float>(hounds::kSpeedOf, z.ped);
+            vh::invoke<void>(id::SET_PED_MOVE_RATE_OVERRIDE, z.ped, most);
+            hounds::brake(z, v);
+            static int seen = 0;
+            static uint64_t next = 0;
+            if (v > 2.f && seen < 40 && now() >= next) next = now() + 1000, ++seen, logf("chien %u : %.1f m/s, allure %.2f", unsigned(z.zid), v, z.stride);
+        }
         if (z.stall.level == 2 && !z.copy && !g_paused) pushToPrey(z);
         const int hp = health(z.ped);
         if (hp <= 0 || isDead(z.ped)) {
@@ -2678,6 +2849,7 @@ void trackHits() {
                 removeBlip(z.blip);
                 z.dead = true;
                 z.diedAt = now();
+                if (z.species >= 0) hounds::burst(z);
                 continue;
             }
             killEnemy(z, "tue par le jeu (explosion ?)", false, idx);
@@ -2689,6 +2861,11 @@ void trackHits() {
         }
         if (hp == z.lastHp) continue;
         const int drop = z.lastHp - hp;
+        if (z.species >= 0 && drop < 6) {  // ses propres flammes ne lui font rien
+            setHealth(z.ped, kBuf);
+            z.lastHp = health(z.ped);
+            continue;
+        }
         z.lastHit = now();
         const bool log = logs < 60;
         float units = 0.f;
@@ -2761,14 +2938,14 @@ void useBonus(int b) {
         if (coop::guestGame()) {  // l'hote fait bruler les originaux ; ici le feu sur les copies, pour le voir tout de suite
             coop::sendNuke();
             for (Zombie& z : g_z)
-                if (!z.dead && exists(z.ped)) vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0), ++n;
+                if (!z.dead && z.species < 0 && exists(z.ped)) vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0), ++n;
             g_nukeUntil = t + 4500;
             logf("bonus nuke envoye a l'hote : %d copies en feu", n);
             break;
         }
         for (Zombie& z : g_z) {
             if (z.dead || !exists(z.ped) || z.burnAt) continue;
-            vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
+            if (z.species < 0) vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
             z.burnAt = t + uint64_t(frand(350.f, 2900.f));  // ils tombent les uns apres les autres, 3 s au plus
             z.burnBy = -1;
             ++n;
@@ -2792,6 +2969,7 @@ void updateBonuses() {
     const uint64_t t = now();
     drops::frame(t, g_paused ? 0.0 : dt);
     const Ped p = me();
+    hounds::tick(t);
     if (g_nukeUntil && t < g_nukeUntil && exists(p)) vh::invoke<void>(id::STOP_ENTITY_FIRE, p, FALSE, FALSE);
     int idx = 0;
     for (Zombie& z : g_z) {
@@ -2879,7 +3057,7 @@ void updateZombies() {
             }
         }
         // Morsure des animaux : on ne compte pas sur leur IA de combat pour faire mal.
-        if (z.species >= 0 && p == self && d < biteRange(z.species) && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
+        if (z.species >= 0 && p == self && d < kBiteRange && t >= z.nextBite && !isDead(p)) {  // chez un invite : sa copie mord
             const int dmg = biteDamage(z.species, maxHealth(p));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
@@ -2897,7 +3075,7 @@ void updateZombies() {
             z.nudgedAt = t;
         }
         if (z.species >= 0) {
-            if (rules::stalled(z.stall, t, zp.x, zp.y, d, biteRange(z.species))) {
+            if (rules::stalled(z.stall, t, zp.x, zp.y, d, kBiteRange)) {
                 static int logs = 0;
                 if (++logs <= 80) logf("ennemi %d (%s) n'avance pas (%.0f m) : %s", idx, g_species[z.species].name, d,
                      z.stall.level == 2 ? "pousse par le mod" : "tache relancee");
@@ -3663,6 +3841,7 @@ void stopMode(const char* why) {
         zanim::end();
         deleteAllZombies();
         for (const ZModel& m : g_models) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m.key);
+        vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, g_species[kHound].key);
         Ped p = me();
         for (int i = 0; i < 200 && (!exists(p) || isDead(p)); ++i) {  // attendre la reapparition apres une mort
             WAIT(100);
@@ -4856,7 +5035,7 @@ void drawHud() {
             drawRect(lx - 0.008f, y2 + 0.004f, 0.0018f, 0.02f, special ? kOrange : kRed);
             text(fmt(special ? T("%d B\xC3\x8A" "TE%s", "%d BEAST%s") : T("%d ZOMBIE%s", "%d ZOMBIE%s"), left, left > 1 ? "S" : ""), lx, y2, 0.022f, kBone, 0, F_SBCOND,
                  0.12f, true);
-            if (special) text(upper(specialName(tierOf(g_round))), lx, y2 + 0.028f, 0.016f, kOrange, 0, F_SBCOND, 0.2f, true);
+            if (special) text(upper(specialName()), lx, y2 + 0.028f, 0.016f, kOrange, 0, F_SBCOND, 0.2f, true);
         } else if (g_phase == Phase::Intermission) {
             const int s = int((g_phaseUntil > t ? g_phaseUntil - t : 0) / 1000) + 1;
             drawRect(lx - 0.008f, y2 + 0.004f, 0.0018f, 0.02f, kRed);
@@ -4910,7 +5089,7 @@ void drawHud() {
 
     // Annonces au centre
     if (const float a = fade(g_roundFxAt, 350, 2300, 900); a > 0.f) {
-        text(special ? upper(specialName(tierOf(g_round))) : std::string(T("MANCHE", "ROUND")), 0.5f, 0.215f, 0.028f,
+        text(special ? upper(specialName()) : std::string(T("MANCHE", "ROUND")), 0.5f, 0.215f, 0.028f,
              withAlpha(special ? kOrange : kBone, a), 1, F_SBCOND, 0.5f, true);
         const float grow = 1.f + 0.12f * (1.f - ease(float(t - g_roundFxAt) / 500.f));
         bigNumber(g_round, 0.5f, 0.27f - (grow - 1.f) * 0.06f, 0.13f * grow, special, 1, a);
@@ -5660,7 +5839,9 @@ void sendNuke() {
 
 // Invite : creer la copie d'un zombie de l'hote (fibre de travail, la creation attend le jeu).
 void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos, float heading) {
+    if (species >= int(std::size(g_species))) return;
     if (species < 0) key = copyModel(key, zid);
+    else if (const int sp = usableSpecies(species); sp >= 0) key = g_species[sp].key;  // ce joueur n'a peut-etre pas notre chien
     post([=] {
         if (!guestGame() || g_phase != Phase::Wave) return;
         if (std::find(g_deadEarly.begin(), g_deadEarly.end(), zid) != g_deadEarly.end()) return;
@@ -5728,7 +5909,9 @@ void killCopy(uint16_t zid, int killer, int reward, bool head, bool nuke) {
     removeBlip(z->blip);
     z->dead = true;
     z->diedAt = now();
-    if (exists(z->ped)) {
+    if (exists(z->ped) && z->species >= 0) {
+        hounds::burst(*z);
+    } else if (exists(z->ped)) {
         if (nuke) vh::invoke<void>(id::START_ENTITY_FIRE, z->ped, 1.f, 0, 0), z->burnAt = now();
         finishOff(z->ped);
     }
@@ -5754,7 +5937,7 @@ void hostNuke(int slot) {
     int n = 0;
     for (Zombie& z : g_z) {
         if (z.dead || !exists(z.ped) || z.burnAt) continue;
-        vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
+        if (z.species < 0) vh::invoke<void>(id::START_ENTITY_FIRE, z.ped, 1.f, 0, 0);
         z.burnAt = t + uint64_t(frand(350.f, 2900.f));
         z.burnBy = slot;
         ++n;
@@ -5847,7 +6030,7 @@ void updateCopies() {
             }
             follow(z.ped, z.track, z.follow, g_hostClock.delay(), z.species >= 0 ? g_species[z.species].speed : 1.f);
         }
-        if (z.species >= 0 && alive && d < biteRange(z.species) && t >= z.nextBite) {
+        if (z.species >= 0 && alive && d < kBiteRange && t >= z.nextBite) {
             const int dmg = biteDamage(z.species, maxHealth(p));
             vh::invoke<void>(id::APPLY_DAMAGE_TO_PED, p, dmg, 0, z.ped, FALSE, 0u);
             z.nextBite = t + 1100;
@@ -6589,7 +6772,7 @@ void mainFiber() {
                 }
                 if (g_phase == Phase::Intermission && t >= g_phaseUntil) {
                     deleteAllZombies();  // les corps de la manche precedente
-                    startRound(g_round + 1);
+                    startRound(g_round ? g_round + 1 : C.startRound);
                 }
             }
             zanim::frame(t);

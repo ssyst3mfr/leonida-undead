@@ -35,7 +35,7 @@ https://github.com/user-attachments/assets/1a965496-edd2-4259-8f01-b3f3e8e42a12
 ## Hold on as long as you can
 
 Night falls, the police disappear and the streets empty. Then they come: **6 zombies in the first round, 150 from round 21**.
-They walk, they run, they claw at you with both hands. Every fifth round, it is a pack of wild animals instead.
+They walk, they run, they claw at you with both hands. Every fifth round, it is a pack of burning dogs instead.
 
 <img src="docs/images/horde.jpg" alt="A horde of zombies with glowing eyes walks towards you under a single street light" width="100%">
 

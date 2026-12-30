@@ -14,10 +14,6 @@
 
 # --- zombie.cpp ---
 THE PACK =
-DOGS AND COYOTES =
-THE CHARGE =
-THE BIG CATS =
-THE TIGER =
 HARD =
 MEDIUM =
 EASY =
