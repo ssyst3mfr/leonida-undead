@@ -2,6 +2,15 @@
 
 # Compiler soi-même
 
+**Vérifier une version.** Depuis la v2.4.2, GitHub compile `ZombieMode.asi` à partir de ce code ([build.yml](../.github/workflows/build.yml))
+et signe une preuve de son origine. Avec le [GitHub CLI](https://cli.github.com) :
+
+```powershell
+gh attestation verify ZombieMode.asi -R ssyst3mfr/leonida-undead
+```
+
+La preuve couvre seulement `ZombieMode.asi`, pas les autres fichiers du zip ni `LeonidaUndead-Setup.exe`.
+
 Il faut Visual Studio 2022 Build Tools (C++). Lance `build.bat` : il produit `build\ZombieMode.asi`
 et les outils : `build\uibake.exe assets\ui` refait toutes les images de l'interface,
 `build\menutest.exe <dossier>` dessine le menu et le HUD dans des PNG sans le jeu, `build\introtest.exe` vérifie la trajectoire de la caméra d'introduction, `build\nettest.exe` teste le réseau

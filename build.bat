@@ -1,7 +1,12 @@
 @echo off
 rem Compile ZombieMode.asi et les outils de test dans build\. Le mod tourne sur le ViceHook officiel (voir tools\make_release.py).
 setlocal
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+set "VS="
+for %%P in ("%ProgramFiles(x86)%" "%ProgramFiles%") do for %%E in (BuildTools Community Professional Enterprise) do (
+  if not defined VS if exist "%%~P\Microsoft Visual Studio\2022\%%E\VC\Auxiliary\Build\vcvars64.bat" set "VS=%%~P\Microsoft Visual Studio\2022\%%E"
+)
+if not defined VS echo Visual Studio 2022 (C++) not found & exit /b 1
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 cd /d "%~dp0"
 if not exist build mkdir build
 set VH=third_party\vicehook

@@ -2,6 +2,15 @@
 
 # Building from source
 
+**Check a release.** Since v2.4.2, GitHub builds `ZombieMode.asi` from this source ([build.yml](../.github/workflows/build.yml))
+and signs a proof of where it comes from. With the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify ZombieMode.asi -R ssyst3mfr/leonida-undead
+```
+
+The proof covers `ZombieMode.asi` only, not the other files of the zip nor `LeonidaUndead-Setup.exe`.
+
 Requires Visual Studio 2022 Build Tools (C++ workload). Run `build.bat`: it builds `build\ZombieMode.asi`
 (linked against the functions listed in `third_party/vicehook/ViceHook.def`), plus the test tools:
 
