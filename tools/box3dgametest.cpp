@@ -4,6 +4,7 @@
 #define wmain menutest_main
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
 #include "menutest.cpp"
 #undef wmain
@@ -1463,6 +1464,30 @@ void loadingTest() {
     cine::g_step = cine::S_OFF, g_jobs.clear();
     perks::g_setting = false, g_loading = false, g_phase = ::Phase::Off;
 }
+// Zombies du mod : melange egal, anciens modeles en secours, copies en coop
+void modelsTest() {
+    std::vector<ZModel> before(std::begin(g_models), std::end(g_models));
+    std::set<uint64_t> keys;
+    for (const ZModel& m : g_models) keys.insert(m.key);
+    check(keys.size() == std::size(g_models), "zombies : cles toutes differentes");
+    g_calls.clear(), loadOwnModels(8000);
+    check(!ownReady() && !g_calls[id::REQUEST_MODEL], "zombies : sans le chargeur, rien n'est demande ni attendu");
+    useOldModels();
+    check(copyModel(g_models[2].key, 5) == g_models[kOwnModels + 2].key, "zombies : invite sans les notres, ancien modele");
+    check(copyModel(0x1234, 5) == 0x1234, "zombies : invite sans les notres, ancien modele garde");
+    for (size_t i = 0; i < std::size(g_models); ++i) g_models[i].ok = i < kOwnModels;
+    std::map<const ZModel*, int> n;
+    for (size_t i = 0; i < 80 * kOwnModels; ++i) ++n[nextModel()];
+    bool even = n.size() == kOwnModels;
+    for (const auto& [m, k] : n) even = even && m && m < g_models + kOwnModels && std::abs(k - 80) <= 1;
+    check(even, "zombies : les huit sortent autant les uns que les autres, jamais les anciens");
+    check(copyModel(g_models[2].key, 5) == g_models[2].key && copyModel(g_models[kOwnModels].key, 5) == g_models[5].key, "zombies : invite avec les notres");
+    for (size_t i = 0; i < kOwnModels; ++i) g_models[i].ok = i == 6;
+    check(copyModel(g_models[2].key, 5) == g_models[6].key && nextModel() == &g_models[6] && nextModel() == &g_models[6], "zombies : un seul pret, il remplace les autres");
+    g_models[6].ok = false;
+    check(!nextModel(), "zombies : aucun modele, rien ne sort");
+    std::copy(before.begin(), before.end(), g_models);
+}
 // Marche, course et attaque des zombies (zanims.h)
 void animsTest() {
     const auto before = g_zpos;
@@ -1730,7 +1755,7 @@ int main(int argc, char** argv) {
     s.set = true, s.heading = 30;
     // 1 : boite, machines, carte ; 2 : theatre et chargement ; 3 : animations des zombies ; rien : tout
     const int part = argc > 1 ? atoi(argv[1]) : 0;
-    if (part == 0 || part == 3) animsTest();
+    if (part == 0 || part == 3) modelsTest(), animsTest();
     if (part == 0 || part == 1) spotsTest(), solo(s), musicTest(), spatialTest(), armsTest(s), punchTest(s), perksTest(), readableTest(), dropsTest(), skyTest(), coopTest(s);
     if (part == 0 || part == 2) flickerTest(), customTest(), theatreTest(), doorsCoopTest(), loadingTest();
     printf("%d verifications, %d echec(s)\n", g_count, g_fail);

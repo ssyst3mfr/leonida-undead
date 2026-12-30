@@ -2,10 +2,14 @@
 
 # Tout le contenu du mode
 
+<img src="images/zombies.jpg" alt="Les 8 zombies du mod" width="100%">
+
+<sub>Les 8 zombies, image faite dans Blender.</sub>
+
 | | |
 |---|---|
 | **Manches** | De plus en plus dures : plus d'ennemis à la fois, plus de coureurs, plus résistants. Les tirs à la tête comptent. Toutes les 5 manches, une manche spéciale d'animaux hostiles (chiens, coyotes, sangliers, panthères, ours, tigres) dont la vie ne monte jamais ; elle finit toujours par un Munitions max. |
-| **Zombies** | Leur propre marche, course et attaque, faites pour le mod : ils sortent du sol en rampant, titubent, puis te griffent à deux mains. Recule ou passe derrière eux et ils te ratent. |
+| **Zombies** | 8 zombies faits pour le mod : soldat, fossoyeur, mineur, chirurgien, mariée, colosse, pompier brûlé et pêcheur noyé. Leur propre marche, course et attaque, faites pour le mod : ils sortent du sol en rampant, titubent, puis te griffent à deux mains. Recule ou passe derrière eux et ils te ratent. |
 | **Zones** | Tu choisis une arène : **Prison**, **Junkyard**, **Zone Portuaire** ou **Zoo**, les **Backrooms** (voir plus bas), la **Test Room** (petite salle fermée dans le ciel), ou les tiennes dans `zones.txt`. Chaque carte affiche sa difficulté : au Zoo (moyen), les zombies apparaissent plus près de toi. Tu y es téléporté, la zone s'affiche en cercle sur la carte, et tu as 20 secondes pour revenir si tu en sors. À la fin, tu reviens là où tu avais lancé le mode. |
 | **Intro** | Pas d'écran de chargement : la caméra plonge du ciel jusqu'à ton personnage, fait un tour complet de la zone, revient à toi, et la première manche commence. **Entrée**, **Espace** ou **Échap** la passe. |
 | **Départ** | Tu commences toutes les cartes avec un pistolet Klose K17. |

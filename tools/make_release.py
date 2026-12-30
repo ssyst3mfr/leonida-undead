@@ -147,6 +147,29 @@ def stage_extra(dst):
         shutil.copy2(os.path.join(ROOT, 'assets', 'perks3d', 'perk_%s.png' % n), os.path.join(dst, 'ui'))
 
 
+# les 8 zombies du mod (faits par nous) et le chargeur de VicePeds qui les met dans le jeu au demarrage
+PEOPLE_DIR = os.path.join(ROOT, 'assets', 'personnages')
+PEOPLE = ['LU %s.character' % n for n in ('Brule', 'Chirurgien', 'Colosse', 'Fossoyeur', 'Mariee', 'Mineur', 'Noye', 'Soldat')]
+
+
+def stage_people(dst, folder=PEOPLE_DIR):
+    """Jamais le contenu d'un dossier de jeu : game.txt, state.json et rpf\\ y disent ou est le jeu de l'auteur."""
+    with open(os.path.join(ROOT, 'src', 'zombie.cpp'), encoding='utf8') as f:
+        wanted = {n + '.character' for n in re.findall(r'\{"(LU \w+)", 0x', f.read())}
+    if wanted != set(PEOPLE):
+        sys.exit('zombies du code et de la release differents : ' + ', '.join(sorted(wanted ^ set(PEOPLE))))
+    to = os.path.join(dst, 'Custom Characters')
+    os.makedirs(os.path.join(to, 'loader'))
+    for f in PEOPLE:
+        p = os.path.join(folder, f)
+        if not os.path.isfile(p) or open(p, 'rb').read(8) != b'GTA6CHAR':
+            sys.exit('zombie absent ou abime : ' + p)
+        shutil.copy2(p, to)
+    shutil.copy2(os.path.join(folder, 'CustomCharacters.exe'), os.path.join(to, 'loader'))
+    for f in ('CustomCharacters.dll', 'vicerpf_mods.dll'):
+        shutil.copy2(os.path.join(folder, f), dst)
+
+
 MAPS_DIR = os.path.join(ROOT, 'assets', 'maps')  # cartes du mod, faites par nous (tools/backrooms)
 
 
@@ -193,6 +216,7 @@ def main():
     # marche, course et attaque des zombies : tools\anims3d, faites par nous
     shutil.copytree(os.path.join(ROOT, 'assets', 'anims'), os.path.join(dst, 'ZombieMode', 'anims'))
     stage_extra(os.path.join(dst, 'ZombieMode'))
+    stage_people(dst)
     os.makedirs(os.path.join(stage, 'Map maker'))
     subprocess.run(['node', os.path.join(ROOT, 'tools', 'convertisseur', 'assembler.js'), os.path.join(stage, 'Map maker', 'map-maker.html')], check=True)
     # rendu des vrais modeles chez le joueur, a partir de son propre jeu (rien du jeu n'est livre)
@@ -225,6 +249,7 @@ def main():
                      ('third_party/LICENSE-LuzLink', 'LuzLink-LICENSE.txt'), ('third_party/LICENSE-VISE', 'VISE-LICENSE.txt'),
                      ('third_party/vicehook/data/LICENSE-nativedb', 'NativeDB-LICENSE.txt')):
         shutil.copy2(os.path.join(ROOT, *src.split('/')), os.path.join(lic, dst_name))
+    shutil.copytree(os.path.join(ROOT, 'third_party', 'custom-characters'), os.path.join(lic, 'custom-characters'))
     err = check_maps(stage)
     if err:
         sys.exit(err)

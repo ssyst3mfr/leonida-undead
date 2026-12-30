@@ -40,3 +40,6 @@ assets/punch3d/*.zdr
 # grande carte convertie, usage prive : jamais publiee
 assets/theatre3d/
 tools/theatre3d/
+
+# les 8 zombies et leur chargeur : 400 Mo, dans le zip mais pas dans le depot
+assets/personnages/

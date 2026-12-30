@@ -9,6 +9,8 @@ Leonida Undead stands on the work of these projects — thank you. / Leonida Und
 | [ViceHook](https://github.com/0x000NULL/vicehook) | Ethan Aldrich (0x000NULL) · [`larp-support` branch](https://github.com/ACDevkit/vicehook) by ACDevkit | MIT | Script hook, `.asi` loader, overlay, input. The official 0.31.0 is in the zip, unchanged; versions up to 1.5.0 shipped a modified copy |
 | [Kerosene](https://github.com/ACDevkit/Kerosene) | ACDevkit & contributors | MIT | Ped creation, weapon give / removal, weapon table |
 | [Menyoo DX12](https://github.com/joeplenty/menyoo-dx12) | joeplenty | MIT | Co-op synchronisation (Menyoo Online); the mod menu that inspired the F4 menu; zombie model names; criminal profile lock technique |
+| [VicePeds](https://github.com/FrosttysBots/VicePeds) | FrosttysBots | MIT | Adds the mod's 8 zombies to the game when it starts (in the release zip) |
+| [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader) | Ethan Aldrich | MIT | Makes the game open the files VicePeds prepares; changed to work with Tequila (in the release zip) |
 | [LuzLink](https://github.com/acuteflower/luzlink) | acuteflower | MIT | Co-op synchronisation: how remote players and zombies walk |
 | [MinHook](https://github.com/TsudaKageyu/minhook) | Tsuda Kageyu | BSD 2-Clause | Function hooking (inside ViceHook) |
 | ScriptHook VI NativeDB | modpapi & contributors | CC BY 4.0 | GTA VI native names and ids |

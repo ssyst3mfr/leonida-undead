@@ -321,7 +321,7 @@ struct Config {
     int port = 27420;    // port UDP de la coop quand on cree une partie
 } C;
 
-constexpr const char* kVersionTag = "LeonidaUndead 2.4.2";  // lu dans le .asi par LeonidaUndead-Setup
+constexpr const char* kVersionTag = "LeonidaUndead 2.5.0";  // lu dans le .asi par LeonidaUndead-Setup
 constexpr const char* kVersion = kVersionTag + 14;
 
 // Joueur : pseudo (demande a la premiere ouverture du menu) et corps que les autres voient en coop.
@@ -1433,17 +1433,57 @@ const char* specialName(int tier) {
     }
 }
 
-// Modeles « Arcade Zombie » (cles 64 bits du jeu, liste de noms de Menyoo).
+// Zombies du mod (fichiers Custom Characters\\<nom>.character), puis en secours les modeles « Arcade Zombie » du jeu
+// (cles 64 bits, liste de noms de Menyoo).
 struct ZModel {
     const char* name;
     uint64_t key;
     bool ok;
+    bool missed = false;  // pas charge a temps une fois : on ne l'attend plus
 };
+constexpr size_t kOwnModels = 8;
 ZModel g_models[] = {
+    {"LU Soldat", 0x3CBA0CE33085AA7Full, false},
+    {"LU Fossoyeur", 0xF526E2840B81CA01ull, false},
+    {"LU Mineur", 0x9DDF1E706D5FD6CCull, false},
+    {"LU Chirurgien", 0x36255F29343A7EE6ull, false},
+    {"LU Mariee", 0xC38B995FDCF2367Eull, false},
+    {"LU Colosse", 0xD2B5DA72B4C6DCADull, false},
+    {"LU Brule", 0x025D311B4FDFA388ull, false},
+    {"LU Noye", 0x1DD081C31CFEC5E9ull, false},
     {"ag_beuz_m_00", 0xFBC06C02C6060292ull, true},
     {"ag_beuz_m_01", 0x45AB7E764CE674A0ull, true},
     {"ag_beuz_f_00", 0xCF33E8150110E5C8ull, true},
 };
+bool ownReady() { return std::any_of(g_models, g_models + kOwnModels, [](const ZModel& m) { return m.ok; }); }
+void useOldModels() {
+    for (size_t i = 0; i < std::size(g_models); ++i) g_models[i].ok = i >= kOwnModels;
+}
+// Prochain modele : tires d'un sac melange, pour que chacun sorte autant que les autres. Nul s'il n'y en a aucun.
+ZModel* nextModel() {
+    static std::vector<int> bag;
+    for (int pass = 0; pass < 2; ++pass) {
+        while (!bag.empty()) {
+            ZModel& m = g_models[bag.back()];
+            bag.pop_back();
+            if (m.ok) return &m;
+        }
+        for (int i = 0; i < int(std::size(g_models)); ++i)
+            if (g_models[i].ok) bag.push_back(i);
+        std::shuffle(bag.begin(), bag.end(), g_rng);
+    }
+    return nullptr;
+}
+// Modele de la copie d'un zombie en coop : le meme s'il est pret chez ce joueur, sinon un autre du mod, sinon un ancien.
+uint64_t copyModel(uint64_t key, uint16_t zid) {
+    const auto own = std::find_if(g_models, g_models + kOwnModels, [&](const ZModel& m) { return m.key == key; });
+    if (own != g_models + kOwnModels && own->ok) return key;
+    std::vector<uint64_t> ready;
+    for (size_t i = 0; i < kOwnModels; ++i)
+        if (g_models[i].ok) ready.push_back(g_models[i].key);
+    if (!ready.empty()) return ready[zid % ready.size()];
+    return own == g_models + kOwnModels ? key : g_models[kOwnModels + zid % (std::size(g_models) - kOwnModels)].key;
+}
 
 int aliveCount() {
     int n = 0;
@@ -1981,6 +2021,42 @@ bool loadModel(uint64_t k, int timeoutMs) {
     return vh::invoke<bool>(id::HAS_MODEL_LOADED, k);
 }
 
+// Demande ensemble les zombies du mod dont le fichier est la. Un seul delai pour tous ; celui qui le rate n'est plus attendu.
+void loadOwnModels(int timeoutMs) {
+    for (size_t i = 0; i < kOwnModels; ++i) g_models[i].ok = false;
+    if (!GetModuleHandleW(L"CustomCharacters.dll") || !GetModuleHandleW(L"vicerpf_mods.dll")) {
+        logf("zombies du mod : chargeur de personnages absent, anciens modeles");
+        return;
+    }
+    std::vector<ZModel*> asked;
+    for (size_t i = 0; i < kOwnModels; ++i) {
+        const std::string file = std::string(g_models[i].name) + ".character";
+        const std::wstring path = g_dir + L"\\Custom Characters\\" + std::wstring(file.begin(), file.end());
+        if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) logf("zombies du mod : %s absent", file.c_str());
+        else asked.push_back(&g_models[i]);
+    }
+    for (int waited = 0;; waited += 50) {
+        size_t ready = 0;
+        bool wait = false;
+        for (ZModel* m : asked) {
+            if (!m->ok) {
+                vh::invoke<void>(id::REQUEST_MODEL, m->key, FALSE);
+                m->ok = vh::invoke<bool>(id::HAS_MODEL_LOADED, m->key);
+            }
+            ready += m->ok;
+            wait = wait || (!m->ok && !m->missed);
+        }
+        progress::set(progress::ENEMIES, ready, kOwnModels, T("Mod\xC3\xA8les des zombies", "Zombie models"));
+        if (!wait || waited >= timeoutMs) break;
+        WAIT(50);
+    }
+    for (ZModel* m : asked) {
+        m->missed = !m->ok;
+        if (m->missed) vh::invoke<void>(id::SET_MODEL_AS_NO_LONGER_NEEDED, m->key);
+        logf("modele %s (0x%016llX) : %s", m->name, (unsigned long long)m->key, m->ok ? "charge" : "PAS charge");
+    }
+}
+
 // Pas de point faible hors de la tete : le jeu ne doit ni les faire tomber (jambes, pieds, mains...) ni les mettre KO.
 void antiKnockdown(const Ped& p) {
     vh::invoke<void>(id::SET_PED_CAN_RAGDOLL, p, FALSE);
@@ -2244,13 +2320,7 @@ void spawnZombie() {
         sp = usableSpecies(g_queue.front());
     }
     ZModel* m = nullptr;
-    if (sp < 0) {
-        std::vector<int> ok;
-        for (int i = 0; i < int(std::size(g_models)); ++i)
-            if (g_models[i].ok) ok.push_back(i);
-        if (ok.empty()) return;
-        m = &g_models[ok[std::uniform_int_distribution<size_t>(0, ok.size() - 1)(g_rng)]];
-    }
+    if (sp < 0 && !(m = nextModel())) return;
     const char* name = sp >= 0 ? g_species[sp].name : m->name;
     const uint64_t key = sp >= 0 ? g_species[sp].key : m->key;
 
@@ -2322,6 +2392,7 @@ void spawnZombie() {
         if (++fails[idx] >= 3) {
             m->ok = false;
             logf("modele %s abandonne apres 3 echecs", name);
+            if (idx < int(kOwnModels) && !ownReady()) useOldModels();
             bool any = false;
             for (const ZModel& o : g_models) any = any || o.ok;
             if (!any) notify(T("Mode zombie : impossible de cr\xC3\xA9" "er des zombies (voir ZombieMode.log)", "Zombie mode: could not create zombies (see ZombieMode.log)"));
@@ -3491,16 +3562,20 @@ void startMode(int zone) {
         vh::invoke<void>(id::SET_RANDOM_TRAINS, FALSE);
         vh::invoke<void>(id::SET_RANDOM_BOATS, FALSE);
         lockTraffic(p);
-        size_t models = 0;
-        for (ZModel& m : g_models) {
-            progress::set(progress::ENEMIES, models++, std::size(g_models), T("Mod\xC3\xA8les des zombies", "Zombie models"));
+        loadOwnModels(8000);
+        const bool own = ownReady();
+        for (size_t i = kOwnModels; i < std::size(g_models); ++i) {  // les anciens : seulement s'il n'y a aucun zombie du mod
+            ZModel& m = g_models[i];
+            m.ok = false;
+            if (own) continue;
+            progress::set(progress::ENEMIES, i - kOwnModels, std::size(g_models) - kOwnModels, T("Mod\xC3\xA8les des zombies", "Zombie models"));
             m.ok = loadModel(m.key, 5000);
             logf("modele %s (0x%016llX) : %s", m.name, (unsigned long long)m.key, m.ok ? "charge" : "PAS charge");
         }
         bool any = false;
         for (const ZModel& m : g_models) any = any || m.ok;
         if (!any) {
-            for (ZModel& m : g_models) m.ok = true;  // on tentera quand meme la creation
+            useOldModels();  // on tentera quand meme la creation
             logf("aucun modele n'a dit charge : on essaie quand meme");
         }
         for (int i = 0; i < 3; ++i) {
@@ -5585,6 +5660,7 @@ void sendNuke() {
 
 // Invite : creer la copie d'un zombie de l'hote (fibre de travail, la creation attend le jeu).
 void spawnCopy(uint16_t zid, uint64_t key, int species, bool runner, Vector3 pos, float heading) {
+    if (species < 0) key = copyModel(key, zid);
     post([=] {
         if (!guestGame() || g_phase != Phase::Wave) return;
         if (std::find(g_deadEarly.begin(), g_deadEarly.end(), zid) != g_deadEarly.end()) return;

@@ -1,0 +1,29 @@
+diff --git a/vicerpf_mods.cpp b/vicerpf_mods.cpp
+index 928a6ea..6a1f24e 100644
+--- a/vicerpf_mods.cpp
++++ b/vicerpf_mods.cpp
+@@ -757,7 +757,7 @@ LONG NTAPI hkRead(HANDLE h, HANDLE ev, void* apc, void* ctx, void* iosb, PVOID b
+     int count = g_nHandles.load();
+     for (int i = 0; i < count; i++) {
+         if (g_handles[i].load() != h) continue;
+-        if (g_reads.fetch_add(1) < 200000) logf(L"read %s 0x%llX +0x%lX", g_handleMod[i], readOffset(h, at), n);
++        if (g_reads.load() < 500 && g_reads.fetch_add(1) < 500)  // a log line costs a write to the drive logf(L"read %s 0x%llX +0x%lX", g_handleMod[i], readOffset(h, at), n);
+         break;
+     }
+     const PatchHandle* known = findPatchHandle(h);
+@@ -2240,6 +2240,15 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
+                         : exeDir;
+                     g_exeFolderOnly = true;
+                     logf(L"game folder key (PC build): %s", g_gameDir.c_str());
++                    // Tequila's native engine runs the title from its own folder, translates G:\ paths itself and only then
++                    // calls Windows, and names the game folder in LARP_GAME_DIR.
++                    wchar_t named[MAX_PATH * 4] = {};
++                    n = GetEnvironmentVariableW(L"LARP_GAME_DIR", named, MAX_PATH * 4);
++                    if (n > 0 && n < MAX_PATH * 4) {
++                        g_gameDir = normParts(named);
++                        g_exeFolderOnly = false;
++                        logf(L"game folder key (LARP_GAME_DIR): %s", g_gameDir.c_str());
++                    }
+                 }
+             }
+         }

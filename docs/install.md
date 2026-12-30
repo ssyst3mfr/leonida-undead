@@ -36,6 +36,8 @@ vodka\
    ├─ ViceHook.dll   (yours, or the one from the zip)
    ├─ ZombieMode.asi
    ├─ ZombieMode.ini
+   ├─ CustomCharacters.dll, vicerpf_mods.dll   (put the zombies in the game)
+   ├─ Custom Characters\   (the 8 zombies)
    └─ ZombieMode\
       ├─ anims\      (zombie walk, run and attack)
       ├─ boite\      (weapon images, used until the 3D weapons are ready)
@@ -108,4 +110,8 @@ older than 0.18.0 (the old file is then saved as `ViceHook.dll.bak`).
 }
 ```
 
-**Uninstall:** delete `ZombieMode.asi`, `ZombieMode.ini` and the `ZombieMode` folder. Keep `ViceHook.dll` if you use other mods.
+**The game no longer starts, or you see the old zombies?** The mod's 8 zombies are added when the game starts by `CustomCharacters.dll` and `vicerpf_mods.dll`
+(changed copies of the game's lists go in `mods\rpf`; your game's files are never touched). This was only tried with Tequila. If the game stops before its start screen, remove these two
+files from `mods`: everything else works, with the old zombies. If you see the old zombies, look at `mods\Custom Characters\loader\log.txt`. With VISE, the mod uses the old zombies.
+
+**Uninstall:** delete `ZombieMode.asi`, `ZombieMode.ini`, the `ZombieMode` folder and the `LU ….character` files of `Custom Characters`. Keep `ViceHook.dll`, `CustomCharacters.dll` and `vicerpf_mods.dll` if you use other mods.
