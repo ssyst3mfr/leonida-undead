@@ -4,11 +4,25 @@ Leonida Undead, Copyright (c) 2026 ssyst3mfr and contributors, is distributed un
 Versions up to v1.6.0 were released under MIT; that text and notice stay in `third_party/LICENSE-LeonidaUndead-MIT`.
 Source code: https://github.com/ssyst3mfr/leonida-undead
 
-Sound files in the release zip that are not made by the `tools/make_*sounds*.py` scripts (zombie voices, power-up voices, first-round
-music) are not part of this repository and are not covered by the GPL licence of the mod.
+Sound files that are not made by the `tools/make_*sounds*.py` scripts (zombie voices, power-up voices, first-round music) are not ours and
+are not covered by the GPL licence of the mod. They are in the release zip and in `assets/sons` of this repository.
 
 The names, logos and look of the perk and Pack a Punch machines belong to their owner (Activision), who has no link with this fan-made mod and did
 not approve it. Their models and sounds are only in the release zip, are not covered by its GPL licence, and the mode runs without them.
+
+These files were renamed on 2027-01-01. The new names are only file names: the content and its origin are the same.
+
+| File now | File before | What it is | Origin |
+|---|---|---|---|
+| `sons/start_music.wav` | `premiere_manche.wav` | Music of the first round | Third party, author and licence not known |
+| `sons/zombies/zombie_voice_01.wav` to `zombie_voice_29.wav` | `1_oUmmQWd.wav`, `2_sCepn0G.wav`... | Zombie voices | Third party, authors and licences not known |
+| `sons/zombies/cri/zombie_scream_01.wav` | `zombies-yell.wav` | Scream of a close zombie | Third party, author and licence not known |
+| `boite3d/undead_machine_ironheart.zdr`, `ui/perk_ironheart.png` | `undead_perk_juggernog.zdr`, `perk_juggernog.png` | Juggernog machine and icon | Name, logo and look: Call of Duty (Activision) |
+| `boite3d/undead_machine_swiftload.zdr`, `ui/perk_swiftload.png` | `undead_perk_speedcola.zdr`, `perk_speedcola.png` | Speed Cola machine and icon | Name, logo and look: Call of Duty (Activision) |
+| `boite3d/undead_machine_hardhitter.zdr`, `ui/perk_hardhitter.png` | `undead_perk_doubletap.zdr`, `perk_doubletap.png` | Double Tap machine and icon | Name, logo and look: Call of Duty (Activision) |
+| `boite3d/undead_machine_lifeline.zdr`, `ui/perk_lifeline.png` | `undead_perk_quickrevive.zdr`, `perk_quickrevive.png` | Quick Revive machine and icon | Name, logo and look: Call of Duty (Activision) |
+| `boite3d/undead_machine_gunforge.zdr` | `undead_punch.zdr` | Pack a Punch machine | Name, logo and look: Call of Duty (Activision) |
+| `Custom Characters/LU Hound.character` | `LU Chien.character` | Dog of the special rounds, **in the release zip** (not in this repository) | Reworked from "Call of Duty Zombies: Zombie Dog" by TheShibeLord (Sketchfab, listed as CC BY 4.0). According to the author of this mod, that model is a fan-made original creation, only inspired by Call of Duty and not taken from the game |
 
 It ships or uses the following, each under its own licence.
 
@@ -32,7 +46,7 @@ LuzLink (`LuzLink-LICENSE.txt`), VISE (`VISE-LICENSE.txt`) and the GTA VI Native
 | **OpenSix**, map maker | same as above | GPL-3.0 | `tools/convertisseur` (`Map maker/map-maker.html` in the zip): its writing of model files, ported to JavaScript, turns a Blender export into a custom map. |
 | **OpenSix**, zombie animations | same as above | GPL-3.0 | `tools/anims3d/zcd.py`: its writing of animation files (after the GTA-6-Webshooters converter, GPL-3.0), ported to Python, makes `ZombieMode/anims/undead_anims.zcd` from our own walk, run and attack. The parameters of the native that plays them (`src/zanims.h`) come from OpenSix and VISE. |
 | **VISE** | letilav0 ([letilav0/VISE](https://github.com/letilav0/VISE)) | MIT — `third_party/LICENSE-VISE` | 3D mystery box: how to make the game load a model file from the mod's folder (after `plugins/vise-vfs/src/stream_hook.cpp`). |
-| **VicePeds** 1.0.6 | FrosttysBots ([FrosttysBots/VicePeds](https://github.com/FrosttysBots/VicePeds)) | MIT — `third_party/custom-characters` | In the release zip, unchanged: `CustomCharacters.dll` and `Custom Characters/loader/CustomCharacters.exe`, which add the mod's 8 zombies to the game when it starts. Its tools also wrote the `.character` files, from our own Blender models. |
+| **VicePeds** 1.0.6 | FrosttysBots ([FrosttysBots/VicePeds](https://github.com/FrosttysBots/VicePeds)) | MIT — `third_party/custom-characters` | In the release zip: `CustomCharacters.dll`, unchanged, and `Custom Characters/loader/CustomCharacters.exe`, **changed** since v2.6.0 (it also accepts dog models). They add the mod's 8 zombies and its dog to the game when it starts. Its tools also wrote the `.character` files, from our own Blender models. |
 | **vicerpf mod loader** | Ethan Aldrich ([0x000NULL/vicerpf-modloader](https://github.com/0x000NULL/vicerpf-modloader)) | MIT — `third_party/custom-characters` | In the release zip as `vicerpf_mods.dll`, **changed**: it also finds the game under Tequila (`vicerpf_mods.patch`). |
 | **LarpFPV** | [Printathan/LarpFPV](https://github.com/Printathan/LarpFPV) | GPL-3.0 (same text as `LICENSE`) | 3D mystery box: notes on the header of a loose model file (`tools/zdr/loose-rsc8.md`). No code or file copied. |
 
